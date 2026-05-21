@@ -11,11 +11,20 @@ This is an experimental project focused on low-level design.
 ## Status
 
 - ✅ Core VM
-- ✅ Stack + tests
-- ❌ CLI
-- ❌ Optimization
-- ❌ Documentation
+- ✅ CLI
 
 # How to run
 
-It can not be compiled into a binary now, but you could modify `test "count.ws"` in root.zig to see how it works.
+```bash
+git clone https://codeberg.org/violeshnv/whitespace-vm-zig.git
+cd whitespace-vm-zig
+
+zig build -Doptimize=ReleaseSafe run -- interpret src/count.ws count.binary
+zig build -Doptimize=ReleaseSafe run -- execute count.binary
+# or
+zig build -Doptimize=ReleaseSafe run -- debug count.binary
+```
+
+`count.ws` is from Whitespace language's [official website](https://web.archive.org/web/20150618184706/http://compsoc.dur.ac.uk/whitespace/tutorial.php).
+
+This will print 0 to 10 to the terminal.

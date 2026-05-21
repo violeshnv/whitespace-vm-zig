@@ -1,6 +1,7 @@
 //! Limbs is represented in twos complement.
 
 const std = @import("std");
+const config = @import("config");
 const assert = std.debug.assert;
 
 pub const Limbs = @This();
@@ -10,7 +11,7 @@ inner: []const Limb,
 pub const zero: Limbs = .init(&.{0});
 
 /// For large integer storage
-pub const Limb = @Int(.unsigned, @bitSizeOf(usize));
+pub const Limb = @Int(.unsigned, config.limb_bitwidth);
 /// For small integer calculation
 pub const SignedLimb = @Int(.signed, @bitSizeOf(Limb));
 pub const SignedLimbs = []const SignedLimb;
@@ -104,7 +105,6 @@ pub fn normalize(self: Limbs) Limbs {
     return .init(self.inner[0 .. i + 1]);
 }
 
-// TODO alt without padding
 pub fn format(self: Limbs, writer: *std.Io.Writer) !void {
     var it = std.mem.reverseIterator(self.inner);
     _ = try writer.write("0x");

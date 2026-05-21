@@ -17,7 +17,6 @@ const KVs = []const KV;
 fn Tree(comptime kvs: KVs) type {
     // TODO calculate this
     @setEvalBranchQuota(5000);
-    // TODO more efficient
     const count = blk: {
         var set: []const []const u8 = &.{""}; // "" for root
         for (kvs) |entry| {

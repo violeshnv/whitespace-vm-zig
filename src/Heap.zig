@@ -19,6 +19,8 @@ const Value = union {
     }
 };
 
+/// small -> limbs
+/// large -> pair_list
 map: std.AutoHashMap(Integer, Value),
 
 pub fn init(allocator: Allocator) Heap {
@@ -64,6 +66,26 @@ pub fn store(self: *Heap, key: Limbs, value: Limbs) Allocator.Error!void {
     errdefer if (!result.found_existing) self.map.removeByPtr(result.key_ptr);
     if (!result.found_existing) result.value_ptr.pair_list = .empty;
     try result.value_ptr.pair_list.append(allocator, .{ .init(k), .init(v) });
+}
+
+pub fn format(self: Heap, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+    if (self.map.count() == 0) {
+        try writer.writeAll("----- empty heap ------");
+    } else {
+        var it = self.map.iterator();
+        while (it.next()) |entry| {
+            const k, const v = .{ entry.key_ptr.*, entry.value_ptr.* };
+            if (k.tag.isSmall()) {
+                const int: Limbs.SignedLimb = @bitCast(k);
+                try writer.print("{}: {f}\n", .{ int, Limbs.init(&v.limbs).normalize() });
+            } else {
+                for (v.pair_list.items) |kv| {
+                    try writer.print("{f}: {f}\n", kv);
+                }
+            }
+        }
+    }
+    try writer.flush();
 }
 
 /// Different from other Integer types, this Integer type needs no storage and is completely

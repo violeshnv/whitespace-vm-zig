@@ -13,7 +13,10 @@ const Flow = @This();
 pub const tag = .flow;
 const log = std.log.scoped(tag);
 
-const Pc = @Int(.unsigned, @bitSizeOf(Limbs.Small));
+const Pc = @Int(
+    .unsigned,
+    @min(@bitSizeOf(usize), @bitSizeOf(Limbs.Small)),
+);
 
 allocator: Allocator,
 
@@ -157,13 +160,22 @@ pub fn format(self: Flow, writer: *std.Io.Writer) std.Io.Writer.Error!void {
 
     for (0..len) |i| {
         const code = self.codes.get(i);
-        try writer.print("{[i]: <[addr_width]} | {[op]s: <[op_width]} | {[arg]f}", .{
-            .i = i,
-            .addr_width = addr_width,
-            .op = code.op.name(),
-            .op_width = op_width,
-            .arg = code.arg,
-        });
+        if (code.op.param) {
+            try writer.print("{[i]: <[addr_width]} | {[op]s: <[op_width]} | {[arg]f}", .{
+                .i = i,
+                .addr_width = addr_width,
+                .op = code.op.name(),
+                .op_width = op_width,
+                .arg = code.arg,
+            });
+        } else {
+            try writer.print("{[i]: <[addr_width]} | {[op]s: <[op_width]} ", .{
+                .i = i,
+                .addr_width = addr_width,
+                .op = code.op.name(),
+                .op_width = op_width,
+            });
+        }
         if (code.op.group == .flow and code.op.param and code.op.action.flow != .mark) {
             // above arg is formatted in HEX, here arg is in DEC for easier lookup
             try writer.print(" // {}", .{code.arg.small().?});
@@ -177,7 +189,7 @@ pub fn format(self: Flow, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         const location = entry.value_ptr.*;
         try writer.print("{f}={}(0x{x}) ", .{ self.codes.lookup(label), location, location });
     }
-    try writer.print("\npc={}\n", .{self.pc});
+    try writer.print("\npc={}", .{self.pc});
     try writer.flush();
 }
 
@@ -226,9 +238,13 @@ pub const Codes = struct {
 
     pub fn get(self: Codes, index: usize) Code {
         const slice = self.code_list.slice();
+        const op = slice.items(.op)[index];
         return .{
-            .op = slice.items(.op)[index],
-            .arg = self.lookup(&slice.items(.arg)[index]),
+            .op = op,
+            .arg = if (op.param)
+                self.lookup(&slice.items(.arg)[index])
+            else
+                undefined,
         };
     }
 
@@ -278,9 +294,35 @@ pub const Codes = struct {
         self.arg_set.deinit(allocator);
     }
 
+    const Header = struct {
+        magic: [10]u8 = "WHITESPACE".*,
+        bitwidth: u16 = @bitSizeOf(Limb),
+
+        fn dump(self: Header, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            try writer.writeAll(&self.magic);
+            try writer.writeInt(u16, self.bitwidth, endian);
+            try writer.flush();
+        }
+
+        fn load(reader: *std.Io.Reader) std.Io.Reader.Error!Header {
+            var result: Header = .{};
+            try reader.readSliceAll(&result.magic);
+            result.bitwidth = try reader.takeInt(u16, endian);
+            return result;
+        }
+
+        fn eql(self: Header, other: Header) bool {
+            return std.mem.eql(u8, &self.magic, &other.magic) and
+                self.bitwidth == other.bitwidth;
+        }
+    };
+
     const endian = @import("io.zig").endian;
+    const header: Header = .{};
 
     pub fn dump(self: Codes, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try header.dump(writer);
+
         { // code_list
             const slice = self.code_list.slice();
             try writer.writeInt(u32, @intCast(slice.len), endian);
@@ -294,7 +336,12 @@ pub const Codes = struct {
         try writer.flush();
     }
 
-    pub fn load(reader: *std.Io.Reader, allocator: Allocator) std.Io.Reader.ReadAllocError!Codes {
+    pub fn load(
+        reader: *std.Io.Reader,
+        allocator: Allocator,
+    ) (std.Io.Reader.ReadAllocError || error{InvalidFormat})!Codes {
+        if (!header.eql(try .load(reader))) return error.InvalidFormat;
+
         var list: CodeList = .empty;
         errdefer list.deinit(allocator);
         {

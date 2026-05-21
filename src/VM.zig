@@ -55,8 +55,6 @@ pub fn step(self: *VM) !void {
         log.debug("{s}", .{code.op.name()});
     }
 
-    // TODO use inline switch
-    // inline else => |action| switch (action) {}
     switch (code.op.group) {
         .stack => switch (code.op.action.stack) {
             .push => try self.stack.pushLimbs(code.arg),
@@ -176,13 +174,3 @@ test "range 1 to 10" {
     }
     try testing.expectEqual(codes.len, i);
 }
-
-// test "count.ws" {
-//     const program = @embedFile("count.ws");
-
-//     var fixed: std.Io.Reader = .fixed(program);
-//     const reader = &fixed;
-
-//     var buf: [64]u8 = undefined;
-//     var stderr: std.Io.File.Writer = .init(.stderr(), testing.io, &buf);
-// }

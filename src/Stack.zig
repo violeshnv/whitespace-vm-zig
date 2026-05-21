@@ -631,7 +631,7 @@ pub fn format(self: Stack, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             .{ .i = i, .width = width, .limbs = limbs },
         );
     }
-    _ = try writer.write("---- stack bottom ---\n");
+    _ = try writer.write("---- stack bottom ---");
     try writer.flush();
 }
 
@@ -719,7 +719,6 @@ pub fn outLast(self: *Stack, writer: *std.Io.Writer) (Allocator.Error || std.Io.
     if (self.at(last_index).tag.signbit() != 0) try writer.writeByte('-');
     try self.abs(last_index, false);
 
-    // TODO
     while (!self.getLast().isSmall()) {
         try self.push(max10);
         try self.modDiv();
@@ -933,7 +932,7 @@ test "random fuzz add/sub" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const r = prng.random();
 
     for (0..10_000) |_| {
@@ -976,14 +975,12 @@ fn uniformInt(rng: std.Random, T: type) T {
     return x;
 }
 
-// TODO modify tests, testing has some tools, for example seed
-
 test "random fuzz add/sub, but larger" {
     const allocator = testing.allocator;
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rand = prng.random();
     inline for (1..8) |i| {
         const SingleInt = @Int(
@@ -1022,7 +1019,7 @@ test "inplace correctness" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rand = prng.random();
     inline for (1..8) |i| {
         const SingleInt = @Int(
@@ -1080,7 +1077,7 @@ test "order correctness" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rand = prng.random();
     inline for (1..8) |i| {
         const SingleInt = @Int(
@@ -1112,7 +1109,7 @@ test "random fuzz mul" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const r = prng.random();
 
     for (0..10_000) |_| {
@@ -1138,7 +1135,7 @@ test "random fuzz div" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const r = prng.random();
 
     for (0..10_000) |_| {
@@ -1167,7 +1164,7 @@ test "random fuzz mod" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const r = prng.random();
 
     for (0..10_000) |_| {
@@ -1196,7 +1193,7 @@ test "random fuzz mul/div/mod, but larger" {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rand = prng.random();
     inline for (1..8) |i| {
         const SingleInt = @Int(
@@ -1250,7 +1247,7 @@ test outLast {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rand = prng.random();
     inline for (1..8) |i| {
         const SingleInt = @Int(
@@ -1284,7 +1281,7 @@ test inInt {
     var stack: Stack = .init(allocator);
     defer stack.deinit();
 
-    var prng: std.Random.DefaultPrng = .init(0xdeadbeef);
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rand = prng.random();
     inline for (1..8) |i| {
         const SingleInt = @Int(
