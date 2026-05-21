@@ -6,6 +6,7 @@ const Limbs = @import("Limbs.zig");
 const Code = @This();
 
 op: Op,
+/// For op without a paramater, arg is guaranteed to be Limbs.zero
 arg: Limbs,
 
 pub const Token = enum(u8) { space = ' ', tab = '\t', line_feed = '\n' };
@@ -41,13 +42,6 @@ pub const Op = packed struct {
     comptime {
         assert(@bitSizeOf(Op) == @bitSizeOf(u8));
         assert(@alignOf(Op) == @alignOf(u8));
-
-        for (std.meta.declarations(Op)) |decl| {
-            const op = @field(Op, decl.name);
-            if (@TypeOf(op) != Op) continue;
-            if (op == invalid) continue;
-            assert(std.mem.eql(u8, decl.name, op.name()));
-        }
     }
 
     pub const invalid: Op = @bitCast(~@as(u8, 0));
@@ -80,45 +74,76 @@ pub const Op = packed struct {
     pub const in_int: Op = .{ .group = .io, .action = .{ .io = .in_int } };
     pub const out_char: Op = .{ .group = .io, .action = .{ .io = .out_char } };
     pub const out_int: Op = .{ .group = .io, .action = .{ .io = .out_int } };
+
+    pub fn path(self: Op) [:0]const u8 {
+        return switch (self.group) {
+            inline else => |group| switch (@field(self.action, @tagName(group))) {
+                inline else => |action| comptime @field(path_map, @tagName(group)) ++
+                    @field(path_map, @tagName(action)),
+            },
+        };
+    }
+
+    const path_map = .{
+        .stack = " ",
+        .arithmetic = "\t ",
+        .heap = "\t\t",
+        .flow = "\n",
+        .io = "\t\n",
+
+        .push = " ",
+        .dup = "\n ",
+        .swap = "\n\t",
+        .discard = "\n\n",
+        .copy = "\t ",
+        .slide = "\t\n",
+
+        .add = "  ",
+        .sub = " \t",
+        .mul = " \n",
+        .div = "\t ",
+        .mod = "\t\t",
+
+        .store = " ",
+        .retrieve = "\t",
+
+        .mark = "  ",
+        .call = " \t",
+        .jump = " \n",
+        .jump_z = "\t ",
+        .jump_n = "\t\t",
+        .back = "\t\n",
+        .end = "\n\n",
+
+        .in_char = "\t ",
+        .in_int = "\t\t",
+        .out_char = "  ",
+        .out_int = " \t",
+    };
 };
 
-pub const SeqToOp = struct { []const u8, Op };
+pub const all_ops = blk: {
+    var count = 0;
+    for (std.meta.declarations(Op)) |decl| {
+        const op = @field(Op, decl.name);
+        if (std.mem.eql(u8, decl.name, "invalid")) continue;
+        if (@TypeOf(op) != Op) continue;
+        count += 1;
+    }
 
-const stack_manipulation = " ";
-const arithmetic = "\t ";
-const heap_access = "\t\t";
-const flow_control = "\n";
-const io = "\t\n";
+    var result: [count]Op = undefined;
+    var i = 0;
+    for (std.meta.declarations(Op)) |decl| {
+        const op = @field(Op, decl.name);
+        if (std.mem.eql(u8, decl.name, "invalid")) continue;
+        if (@TypeOf(op) != Op) continue;
 
-pub const paths: []const SeqToOp = &.{
-    .{ "", .invalid },
+        assert(op != Op.invalid);
+        assert(std.mem.eql(u8, decl.name, op.name()));
 
-    .{ stack_manipulation ++ " ", .push },
-    .{ stack_manipulation ++ "\n ", .dup },
-    .{ stack_manipulation ++ "\n\t", .swap },
-    .{ stack_manipulation ++ "\n\n", .discard },
-    .{ stack_manipulation ++ "\t ", .copy },
-    .{ stack_manipulation ++ "\t\n", .slide },
+        result[i] = op;
+        i += 1;
+    }
 
-    .{ arithmetic ++ "  ", .add },
-    .{ arithmetic ++ " \t", .sub },
-    .{ arithmetic ++ " \n", .mul },
-    .{ arithmetic ++ "\t ", .div },
-    .{ arithmetic ++ "\t\t", .mod },
-
-    .{ heap_access ++ " ", .store },
-    .{ heap_access ++ "\t", .retrieve },
-
-    .{ flow_control ++ "  ", .mark },
-    .{ flow_control ++ " \t", .call },
-    .{ flow_control ++ " \n", .jump },
-    .{ flow_control ++ "\t ", .jump_z },
-    .{ flow_control ++ "\t\t", .jump_n },
-    .{ flow_control ++ "\t\n", .back },
-    .{ flow_control ++ "\n\n", .end },
-
-    .{ io ++ "\t ", .in_char },
-    .{ io ++ "\t\t", .in_int },
-    .{ io ++ "  ", .out_char },
-    .{ io ++ " \t", .out_int },
+    break :blk result;
 };

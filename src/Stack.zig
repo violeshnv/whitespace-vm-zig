@@ -15,7 +15,7 @@ const log = std.log.scoped(tag);
 
 storage: std.array_list.Managed(Limbs.Limb),
 
-pub const Index = enum(u32) { invalid = std.math.maxInt(u32), _ };
+pub const Index = enum(u32) { _ };
 
 pub const Iterator = struct {
     stack: *const Stack,
@@ -63,10 +63,20 @@ pub fn count(self: Stack) usize {
     return result;
 }
 
+/// - get() for external use
+/// - at() for internal use
+/// get() = at() then lookup()
 pub fn get(self: Stack, index: Index) Limbs {
     return self.at(index).asLimbs();
 }
 
+fn lookup(self: Stack, int: *Integer) Limbs {
+    _ = self;
+    return int.asLimbs();
+}
+
+/// - get() for external use
+/// - at() for internal use
 fn at(self: Stack, index: Index) *Integer {
     // Index may be out of range of items but within capability.
     // There are valid data in capability.
@@ -89,7 +99,7 @@ pub fn lastIndex(self: Stack) Index {
 pub fn push(self: *Stack, limb: SignedLimb) Allocator.Error!void {
     const i: Integer = @bitCast(limb);
     if (i.tag.isSmall()) {
-        log.debug("create {} with signed int {}\n", .{ Integer, limb });
+        log.debug("create {} with signed int {}", .{ Integer, limb });
         return try self.storage.append(@bitCast(i));
     } else {
         return try self.pushLimbs(.init(@ptrCast(&limb)));
@@ -97,16 +107,13 @@ pub fn push(self: *Stack, limb: SignedLimb) Allocator.Error!void {
 }
 
 pub fn pushLimbs(self: *Stack, limbs: Limbs) Allocator.Error!void {
-    log.debug("create {} with limbs {f}\n", .{ Integer, limbs });
+    log.debug("create {} with limbs {f}", .{ Integer, limbs });
     // limbs shouldn't be within storage
     try self.storage.ensureUnusedCapacity(limbs.inner.len + 1);
     const slice = self.storage.addManyAsSliceAssumeCapacity(limbs.inner.len);
     errdefer self.storage.items.len -= limbs.inner.len;
     const i: Integer = .{
-        .tag = switch (limbs.signbit()) {
-            0 => .pos_large,
-            1 => .neg_large,
-        },
+        .tag = .init(limbs.signbit()),
         .payload = .{ .len = @intCast(limbs.inner.len) },
     };
     self.storage.appendAssumeCapacity(@bitCast(i));
@@ -124,7 +131,7 @@ pub fn dup(self: *Stack, index_from_top: usize) Allocator.Error!void {
 
 pub fn dupByIndex(self: *Stack, index: Index) Allocator.Error!void {
     const p = self.at(index);
-    log.debug("dup {f} at\n", .{p.*});
+    log.debug("dup {f} at {}", .{ p.*, @intFromEnum(index) });
     const slice = try self.storage.addManyAsSlice(p.sliceLen());
     @memcpy(slice, self.at(index).asSlice());
 }
@@ -292,10 +299,7 @@ fn implAddSub(
     }
 
     const i: Integer = .{
-        .tag = switch (Limbs.init(slice).signbit()) {
-            0 => .pos_large,
-            1 => .neg_large,
-        },
+        .tag = .init(Limbs.init(slice).signbit()),
         .payload = .{ .len = @intCast(slice.len) },
     };
     try self.storage.append(@bitCast(i));
@@ -714,23 +718,24 @@ pub fn outLast(self: *Stack, writer: *std.Io.Writer) (Allocator.Error || std.Io.
     const last_index = self.lastIndex();
     if (self.at(last_index).tag.signbit() != 0) try writer.writeByte('-');
     try self.abs(last_index, false);
-    while (!self.getLast().eql(.zero)) {
+
+    // TODO
+    while (!self.getLast().isSmall()) {
         try self.push(max10);
         try self.modDiv();
     }
 
     var first = true;
     while (true) {
-        self.pop();
-        const li = self.lastIndex();
-        if (li == last_index) break;
-
-        const i = self.at(li);
-        assert(i.tag.isSmall());
-
-        const w = if (first) null else width;
-        try writer.print("{[0]:0>[1]}", .{ @as(Limb, @bitCast(i.*)), w });
+        const last = self.getLast().small().?;
+        try writer.print("{[0]:0>[1]}", .{
+            @as(Limb, @bitCast(last)), // bitCast to unsigned type to avoid sign in filling format
+            if (first) null else width,
+        });
         first = false;
+
+        self.pop();
+        if (self.lastIndex() == last_index) break;
     }
 
     try writer.flush();

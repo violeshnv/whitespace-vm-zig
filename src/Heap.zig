@@ -13,7 +13,7 @@ const Value = union {
     pair_list: PairList,
 
     const PairList = std.ArrayList(struct { Limbs, Limbs });
-    const limb_count = @bitSizeOf(PairList) / @bitSizeOf(Limb);
+    const limb_count = @sizeOf(PairList) / @sizeOf(Limb);
     comptime {
         assert(limb_count >= 1);
     }
@@ -30,7 +30,7 @@ pub fn deinit(self: *Heap) void {
     self.* = undefined;
 }
 
-/// There is a corresponding key
+/// If there isn't a corresponding key, returns .zero.
 pub fn retrieve(self: *Heap, limbs: Limbs) Limbs {
     const int: Integer = .init(limbs);
     if (int.tag.isSmall()) if (self.map.getPtr(int)) |value| {
@@ -47,11 +47,11 @@ pub fn retrieve(self: *Heap, limbs: Limbs) Limbs {
 }
 
 pub fn store(self: *Heap, key: Limbs, value: Limbs) Allocator.Error!void {
-    if (value.inner.len <= Value.limb_count and key.isSmall()) {
+    if (value.inner.len <= Value.limb_count) if (key.small()) |small_key| {
         var v: Value = .{ .limbs = @splat(value.signext()) };
         @memcpy(v.limbs[0..value.inner.len], value.inner);
-        return try self.map.put(@bitCast(key.inner[0]), v);
-    }
+        return try self.map.put(@bitCast(small_key), v);
+    };
 
     const allocator = self.map.allocator;
     const k = try allocator.dupe(Limb, key.inner);
@@ -66,16 +66,13 @@ pub fn store(self: *Heap, key: Limbs, value: Limbs) Allocator.Error!void {
     try result.value_ptr.pair_list.append(allocator, .{ .init(k), .init(v) });
 }
 
-const Hash = @Int(.unsigned, @bitSizeOf(Limbs.Small));
-
-/// I have many designed for heap integer
-///
-/// id_generator: bitset, stack
-/// hash
-///
+/// Different from other Integer types, this Integer type needs no storage and is completely
+/// derived from limbs.
 const Integer = packed struct {
     payload: packed union { _: Limbs.Small, hash: Hash },
     tag: Limbs.Tag,
+
+    const Hash = @Int(.unsigned, @bitSizeOf(Limbs.Small));
 
     fn init(limbs: Limbs) Integer {
         assert(limbs.inner.len != 0);
@@ -88,10 +85,7 @@ const Integer = packed struct {
 
     fn initLimbs(limbs: Limbs) Integer {
         return .{
-            .tag = switch (limbs.signbit()) {
-                0 => .pos_large,
-                1 => .neg_large,
-            },
+            .tag = .init(limbs.signbit()),
             .payload = .{
                 .hash = @truncate(limbs.hash()),
             },

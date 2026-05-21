@@ -1,3 +1,5 @@
+//! Limbs is represented in twos complement.
+
 const std = @import("std");
 const assert = std.debug.assert;
 
@@ -7,7 +9,6 @@ inner: []const Limb,
 
 pub const zero: Limbs = .init(&.{0});
 
-/// TODO make Limb bitwidth configurable in build.zig
 /// For large integer storage
 pub const Limb = @Int(.unsigned, @bitSizeOf(usize));
 /// For small integer calculation
@@ -25,23 +26,13 @@ pub fn asSigned(self: Limbs) SignedLimbs {
     return @ptrCast(self.inner);
 }
 
-pub fn isSubsetOf(self: Limbs, other: Limbs) bool {
-    const lhs_begin, const rhs_begin = .{ self.inner.ptr, other.inner.ptr };
-    const lhs_end, const rhs_end = .{ lhs_begin + self.inner.len, rhs_begin + other.inner.len };
-    return @intFromPtr(lhs_begin) >= @intFromPtr(rhs_begin) and @intFromPtr(lhs_end) <= @intFromPtr(rhs_end);
-}
-
-// pub fn concat(lhs: Limbs, rhs: Limbs) Limbs {
-//     assert(lhs.inner.ptr + lhs.inner.len == rhs.inner.ptr);
-//     return .init(lhs.inner.ptr[0 .. lhs.inner.len + rhs.inner.len]);
-// }
-
 pub fn hash(self: Limbs) u64 {
     return std.hash_map.hashString(std.mem.sliceAsBytes(self.inner));
 }
 
-pub fn eql(self: Limbs, other: Limbs) bool {
-    return std.mem.eql(Limb, self.inner, other.inner);
+/// Assume both are normalized.
+pub fn eql(lhs: Limbs, rhs: Limbs) bool {
+    return std.mem.eql(Limb, lhs.inner, rhs.inner);
 }
 
 pub fn signext(self: Limbs) Limb {
@@ -67,6 +58,7 @@ pub fn bitsize(self: Limbs) usize {
         1;
 }
 
+/// If T isn't big enough to hold limbs without losing accuracy, returns null.
 pub fn cast(self: Limbs, T: type) ?T {
     const info = @typeInfo(T).int;
     const bit_size = self.bitsize() - switch (info.signedness) {
@@ -87,16 +79,16 @@ pub fn cast(self: Limbs, T: type) ?T {
 }
 
 /// Assume limbs are normalized
-pub fn order(self: Limbs, other: Limbs) std.math.Order {
-    return std.math.order(other.signbit(), self.signbit()).differ() orelse {
-        const sign_bit = self.signbit();
-        const o = std.math.order(self.inner.len, other.inner.len);
+pub fn order(lhs: Limbs, rhs: Limbs) std.math.Order {
+    return std.math.order(rhs.signbit(), lhs.signbit()).differ() orelse {
+        const sign_bit = lhs.signbit();
+        const o = std.math.order(lhs.inner.len, rhs.inner.len);
 
         return (if (sign_bit != 0) o.invert() else o).differ() orelse {
-            var i = self.inner.len;
+            var i = lhs.inner.len;
             while (i != 0) {
                 i -= 1;
-                return std.math.order(self.inner[i], other.inner[i]).differ() orelse continue;
+                return std.math.order(lhs.inner[i], rhs.inner[i]).differ() orelse continue;
             } else return .eq;
         };
     };
@@ -133,6 +125,14 @@ pub const Tag = enum(u2) {
     neg_large = 0b10,
     neg_small = 0b11,
 
+    /// Only large Integer needs explicit init
+    pub fn init(sign_bit: u1) Tag {
+        return switch (sign_bit) {
+            0 => .pos_large,
+            1 => .neg_large,
+        };
+    }
+
     pub fn isSmall(self: Tag) bool {
         return switch (self) {
             .pos_small, .neg_small => true,
@@ -148,7 +148,8 @@ pub const Tag = enum(u2) {
     }
 };
 
-/// Do not use small directly, @as(SignedLimb, @intCast(small)) != @as(SignedLimb, @bitCast(int))
+/// Do not use small directly, since
+/// @as(SignedLimb, @intCast(small)) is not always equal to @as(SignedLimb, @bitCast(int))
 pub const Small = @Int(.signed, @bitSizeOf(Limb) - @bitSizeOf(Tag));
 
 pub fn isSmall(self: Limbs) bool {

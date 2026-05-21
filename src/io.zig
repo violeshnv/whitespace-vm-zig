@@ -165,8 +165,8 @@ pub const HumanReadableConverter = struct {
 
         for (interface.buffer[interface.end..]) |*p| {
             p.* = while (true) {
-                _ = self.source.discardDelimiterInclusive('[') catch |e| {
-                    return if (interface.bufferedLen() != 0) 0 else e;
+                _ = self.source.discardDelimiterInclusive('[') catch |e| switch (e) {
+                    error.ReadFailed, error.EndOfStream => return if (interface.bufferedLen() != 0) 0 else e,
                 };
                 const token = self.source.takeDelimiterExclusive(']') catch |e| switch (e) {
                     error.ReadFailed => return error.ReadFailed,

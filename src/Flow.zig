@@ -2,13 +2,13 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 
-const Flow = @This();
 const Code = @import("Code.zig");
 const Stack = @import("Stack.zig");
 const Limbs = @import("Limbs.zig");
+const Limb = Limbs.Limb;
 const io = @import("io.zig");
 
-const Limb = Limbs.Limb;
+const Flow = @This();
 
 pub const tag = .flow;
 const log = std.log.scoped(tag);
@@ -19,17 +19,18 @@ allocator: Allocator,
 
 pc: Pc,
 codes: Codes,
-/// for jump
-label_to_location: std.AutoArrayHashMapUnmanaged(Integer, Pc),
 /// for call and back
 backtrace: std.ArrayList(Pc),
+/// for jumps
+label_to_location: std.AutoArrayHashMapUnmanaged(Integer, Pc),
+/// holds the indices of jumps occuring before corresponding mark in the source codes
 to_be_relocated: std.ArrayList(usize),
 
-pub fn init(allcator: Allocator) Flow {
+pub fn init(allcator: Allocator, prebuilt_program: ?Codes) Flow {
     return .{
         .pc = 0,
         .allocator = allcator,
-        .codes = .empty,
+        .codes = prebuilt_program orelse .empty,
         .label_to_location = .empty,
         .backtrace = .empty,
         .to_be_relocated = .empty,
@@ -44,6 +45,15 @@ pub fn deinit(self: *Flow) void {
     self.* = undefined;
 }
 
+/// Since flow also takes part of the responsiblity of compilation, the API to
+/// save some space is provided.
+pub fn finishAppending(self: *Flow) void {
+    self.codes.finishAppending(self.allocator);
+    self.to_be_relocated.deinit(self.allocator);
+    self.label_to_location.deinit(self.allocator);
+}
+
+/// Part of compilating whitespace program, relocating labeled jumps to actuall address.
 pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
     try self.codes.append(self.allocator, code);
     const len = self.codes.code_list.len;
@@ -84,21 +94,18 @@ pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
     }
 }
 
-pub fn next(self: *Flow, stack: *Stack) !?Code {
-    while (true) {
-        if (self.pc == self.codes.code_list.len) return null;
-        assert(self.pc < self.codes.code_list.len);
-        const slice = self.codes.code_list.slice();
-        const op = slice.items(.op)[self.pc];
-        const arg = &slice.items(.arg)[self.pc];
-        self.pc += 1;
+/// Pop last stack item in conditional jumps.
+/// If there is no more Code, returns null.
+pub fn next(self: *Flow, stack: *Stack) Allocator.Error!?Code {
+    if (self.pc == self.codes.code_list.len) return null;
+    assert(self.pc < self.codes.code_list.len);
 
-        if (op.group != .flow or op.action.flow == .end) return .{
-            // TODO figure out when to use .zero, when undefined
-            .op = op,
-            .arg = if (op.param) self.codes.lookup(arg) else .zero,
-        };
+    const slice = self.codes.code_list.slice();
+    const op = slice.items(.op)[self.pc];
+    const arg = &slice.items(.arg)[self.pc];
+    self.pc += 1;
 
+    if (op.group == .flow) {
         switch (op.action.flow) {
             .mark => {}, // already done in appendCode()
             .call => try self.call(arg.*),
@@ -112,9 +119,14 @@ pub fn next(self: *Flow, stack: *Stack) !?Code {
                 stack.pop();
             },
             .back => self.back(),
-            .end => unreachable,
+            .end => {},
         }
     }
+
+    return .{
+        .op = op,
+        .arg = if (op.param) self.codes.lookup(arg) else undefined,
+    };
 }
 
 fn call(self: *Flow, label: Integer) Allocator.Error!void {
@@ -144,7 +156,7 @@ pub fn format(self: Flow, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     const addr_width = std.math.log10_int(len) + 1;
 
     for (0..len) |i| {
-        const code = self.codes.at(i);
+        const code = self.codes.get(i);
         try writer.print("{[i]: <[addr_width]} | {[op]s: <[op_width]} | {[arg]f}", .{
             .i = i,
             .addr_width = addr_width,
@@ -153,6 +165,7 @@ pub fn format(self: Flow, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             .arg = code.arg,
         });
         if (code.op.group == .flow and code.op.param and code.op.action.flow != .mark) {
+            // above arg is formatted in HEX, here arg is in DEC for easier lookup
             try writer.print(" // {}", .{code.arg.small().?});
         }
         try writer.writeByte('\n');
@@ -171,7 +184,7 @@ pub fn format(self: Flow, writer: *std.Io.Writer) std.Io.Writer.Error!void {
 pub const Codes = struct {
     code_list: CodeList,
     arg_storage: Storage,
-    /// Integers that aren't small
+    /// Integers that aren't small; redundant integers point to the same storage space.
     arg_set: Set,
 
     pub const empty: Codes = .{
@@ -181,6 +194,7 @@ pub const Codes = struct {
     };
 
     const CodeList = std.MultiArrayList(struct { op: Code.Op, arg: Integer });
+    const Storage = std.ArrayList(Limb);
     const Set = std.HashMapUnmanaged(Integer, void, Context, std.hash_map.default_max_load_percentage);
 
     const Context = struct {
@@ -210,45 +224,7 @@ pub const Codes = struct {
         self.* = undefined;
     }
 
-    pub fn append(self: *Codes, allocator: Allocator, code: Code) Allocator.Error!void {
-        if (!code.op.param) {
-            return try self.code_list.append(
-                allocator,
-                .{ .op = code.op, .arg = @bitCast(@as(Limb, 0)) },
-            );
-        }
-
-        if (code.arg.isSmall()) {
-            return try self.code_list.append(
-                allocator,
-                .{ .op = code.op, .arg = @bitCast(code.arg.inner[0]) },
-            );
-        }
-
-        const adapter: Adapter = .{ .codes = self };
-        const int = self.arg_set.getKeyAdapted(code.arg, adapter) orelse blk: {
-            const offset = self.arg_storage.items.len;
-            const len = code.arg.inner.len;
-            try self.arg_storage.appendSlice(allocator, code.arg.inner);
-            errdefer self.arg_storage.items.len -= len;
-            const int: Integer = .{
-                .tag = switch (code.arg.signbit()) {
-                    0 => .pos_large,
-                    1 => .neg_large,
-                },
-                .payload = .{ .slice = .{
-                    .offset = @intCast(offset),
-                    .len = @intCast(len),
-                } },
-            };
-            try self.arg_set.putNoClobberContext(allocator, int, {}, .{ .codes = self });
-            break :blk int;
-        };
-
-        try self.code_list.append(allocator, .{ .op = code.op, .arg = int });
-    }
-
-    pub fn at(self: Codes, index: usize) Code {
+    pub fn get(self: Codes, index: usize) Code {
         const slice = self.code_list.slice();
         return .{
             .op = slice.items(.op)[index],
@@ -261,17 +237,58 @@ pub const Codes = struct {
         return .init(self.arg_storage.items[int.payload.slice.offset..][0..int.payload.slice.len]);
     }
 
+    pub fn append(self: *Codes, allocator: Allocator, code: Code) Allocator.Error!void {
+        if (!code.op.param) {
+            return try self.code_list.append(
+                allocator,
+                .{ .op = code.op, .arg = .impossible },
+            );
+        }
+
+        if (code.arg.small()) |small| {
+            return try self.code_list.append(
+                allocator,
+                .{ .op = code.op, .arg = @bitCast(small) },
+            );
+        }
+
+        const adapter: Adapter = .{ .codes = self };
+        const int = self.arg_set.getKeyAdapted(code.arg, adapter) orelse blk: {
+            const offset = self.arg_storage.items.len;
+            const len = code.arg.inner.len;
+            try self.arg_storage.appendSlice(allocator, code.arg.inner);
+            errdefer self.arg_storage.items.len -= len;
+            const int: Integer = .{
+                .tag = .init(code.arg.signbit()),
+                .payload = .{ .slice = .{
+                    .offset = @intCast(offset),
+                    .len = @intCast(len),
+                } },
+            };
+            try self.arg_set.putNoClobberContext(allocator, int, {}, .{ .codes = self });
+            break :blk int;
+        };
+
+        try self.code_list.append(allocator, .{ .op = code.op, .arg = int });
+    }
+
+    pub fn finishAppending(self: *Codes, allocator: Allocator) void {
+        self.arg_storage.shrinkToLen(allocator) catch {};
+        self.code_list.shrinkAndFree(allocator, self.code_list.len);
+        self.arg_set.deinit(allocator);
+    }
+
     const endian = @import("io.zig").endian;
 
     pub fn dump(self: Codes, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        {
+        { // code_list
             const slice = self.code_list.slice();
             try writer.writeInt(u32, @intCast(slice.len), endian);
             try writer.writeSliceEndian(Code.Op, slice.items(.op), endian);
-            try writer.writeSliceEndian(Stack.Index, slice.items(.arg), endian);
+            try writer.writeSliceEndian(Integer, slice.items(.arg), endian);
         }
-        {
-            try writer.writeInt(u32, @bitCast(self.arg_storage.items.len), endian);
+        { // arg_storage
+            try writer.writeInt(u32, @intCast(self.arg_storage.items.len), endian);
             try writer.writeSliceEndian(Limb, self.arg_storage.items, endian);
         }
         try writer.flush();
@@ -285,31 +302,23 @@ pub const Codes = struct {
             try list.resize(allocator, len);
 
             const slice = list.slice();
-            try reader.readSliceEndian(allocator, Code.Op, slice.items(.op), endian);
-            try reader.readSliceEndian(allocator, Stack.Index, slice.items(.arg), endian);
+            try reader.readSliceEndian(Code.Op, slice.items(.op), endian);
+            try reader.readSliceEndian(Integer, slice.items(.arg), endian);
         }
         var storage: Storage = .empty;
         errdefer storage.deinit(allocator);
         {
             const len = try reader.takeInt(u32, endian);
             const slice = try storage.addManyAsSlice(allocator, len);
-            try reader.readSliceEndian(allocator, Limb, slice, endian);
-        }
-        var set: Set = .empty;
-        errdefer set.deinit(allocator);
-        for (list.items(.arg)) |arg| {
-            if (arg.tag.isSmall()) continue;
-            try set.put(allocator, arg, {});
+            try reader.readSliceEndian(Limb, slice, endian);
         }
         return .{
             .code_list = list,
             .arg_storage = storage,
-            .arg_set = set,
+            .arg_set = .empty, // precompiled program doesn't use set
         };
     }
 };
-
-const Storage = std.ArrayList(Limb);
 
 const Integer = packed struct {
     payload: packed union { _: Limbs.Small, slice: packed struct { offset: Offset, len: Len } },
@@ -317,4 +326,15 @@ const Integer = packed struct {
 
     const Offset = @Int(.unsigned, @bitSizeOf(Limbs.Small) - @bitSizeOf(Len));
     const Len = @Int(.unsigned, @bitSizeOf(Limbs.Small) / 2);
+
+    /// used for ops without a parameter in storage
+    const impossible: Integer = .{
+        .tag = .init(1),
+        .payload = .{
+            .slice = .{
+                .offset = 0,
+                .len = 0, // a large Integer's len always > 0
+            },
+        },
+    };
 };

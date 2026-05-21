@@ -3,9 +3,18 @@ const assert = std.debug.assert;
 
 const Code = @import("Code.zig");
 
-pub const WhiteSpaceTree = Tree(Code.paths);
+pub const WhiteSpaceTree = Tree(blk: {
+    var kvs: [Code.all_ops.len]KV = undefined;
+    for (Code.all_ops, &kvs) |op, *kv| {
+        kv.* = .{ op.path(), op };
+    }
+    break :blk &kvs;
+});
 
-fn Tree(comptime kvs: []const Code.SeqToOp) type {
+const KV = struct { []const u8, Code.Op };
+const KVs = []const KV;
+
+fn Tree(comptime kvs: KVs) type {
     // TODO calculate this
     @setEvalBranchQuota(5000);
     // TODO more efficient
@@ -126,14 +135,5 @@ fn Tree(comptime kvs: []const Code.SeqToOp) type {
             std.mem.reverse(u8, slice);
             return slice;
         }
-
-        pub const statistic = blk: {
-            break :blk .{
-                .depth = 0,
-                .node_count = nodes.len,
-                .leaf_count = 0,
-                .unused_leaf_count = 0,
-            };
-        };
     };
 }
