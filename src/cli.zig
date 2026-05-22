@@ -13,7 +13,14 @@ const BufferFirstAllocator = @import("BufferFirstAllocator.zig");
 const log = std.log.scoped(.cli);
 
 pub fn parseAndRun(init: std.process.Init, args: []const []const u8) !void {
-    const command = try arg.parse(Command, args);
+    const command = arg.parse(Command, args) catch |e| {
+        var buf: [64]u8 = undefined;
+        var stderr: std.Io.File.Writer = .init(.stderr(), init.io, &buf);
+        try stderr.interface.print("Failed to parse arguments: {}\n", .{e});
+        try stderr.interface.writeAll(comptime arg.Help.defaultMessage(Command));
+        try stderr.interface.flush();
+        return;
+    };
     try command.run(init);
 }
 
@@ -25,7 +32,13 @@ pub const Command = struct {
         execute: Execute,
         debug: Debug,
     }) = .{
-        .info = .{ .long = "command" },
+        .info = .{
+            .long = "command",
+            .description =
+            \\the command to run, can be 'run', 'interpret', 'execute' or 'debug'
+            \\pass --help to subcommand for more information
+            ,
+        },
     },
 
     fn run(self: Command, init: std.process.Init) !void {
@@ -107,7 +120,7 @@ const Run = struct {
     human_readable: arg.Boolean = .{
         .value = false,
         .info = .{
-            .description = "the source codes replace ' ' with [Space], '\\t' with [Tab], and '\\n' with [LF]",
+            .description = "the source code replaces ' ' with [Space], '\\t' with [Tab], and '\\n' with [LF]",
             .long = "--human-readable",
             .needs_value = false,
             .required = false,
@@ -171,7 +184,7 @@ const Interpret = struct {
     human_readable: arg.Boolean = .{
         .value = false,
         .info = .{
-            .description = "the source codes replace ' ' with [Space], '\\t' with [Tab], and '\\n' with [LF]",
+            .description = "the source code replaces ' ' with [Space], '\\t' with [Tab], and '\\n' with [LF]",
             .long = "--human-readable",
             .needs_value = false,
             .required = false,

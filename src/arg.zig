@@ -21,6 +21,131 @@ pub const Help = struct {
         return std.mem.eql(u8, self.long, arg) or
             (self.short != 0 and std.mem.eql(u8, &.{ '-', self.short }, arg));
     }
+
+    pub fn defaultMessage(Container: type) []const u8 {
+        inline for (std.meta.fields(Container)) |field| {
+            if (comptime field.type == Help) {
+                const help: Help = field.defaultValue() orelse break;
+                if (comptime help.message.len == 0) break;
+                return help.message;
+            }
+        }
+        return &(comptime @as(
+            *const [messageHelper(Container).len]u8,
+            @ptrCast(messageHelper(Container)),
+        ).*);
+    }
+
+    fn messageHelper(Container: type) []const u8 {
+        comptime {
+            var i = 1024;
+            while (true) : (i *= 4) {
+                var buf: [i]u8 = undefined;
+                var fba: std.heap.FixedBufferAllocator = .init(&buf);
+                const a = fba.allocator();
+
+                var allocating: std.Io.Writer.Allocating = .init(a);
+                allocating.writer.writeAll("Common arguments:\n") catch continue;
+
+                var positional_allocating: std.Io.Writer.Allocating = .init(a);
+                var has_positional = false;
+                positional_allocating.writer.writeAll("Positional arguments:\n") catch continue;
+
+                var named_allocating: std.Io.Writer.Allocating = .init(a);
+                var has_named = false;
+                named_allocating.writer.writeAll("Named arguments:\n") catch continue;
+
+                for (@typeInfo(Container).@"struct".fields) |field| {
+                    switch (field.type) {
+                        Help => {
+                            allocating.writer.writeAll("  --help\n") catch break;
+                            continue;
+                        },
+                        else => if (!isArgValue(field.type)) continue,
+                    }
+
+                    const arg = field.defaultValue().?;
+                    const Type = @field(field.type, "Type");
+                    const info: Info = arg.info;
+                    const writer = if (info.isPositional()) blk: {
+                        has_positional = true;
+                        break :blk &positional_allocating.writer;
+                    } else if (info.isNamed()) blk: {
+                        has_named = true;
+                        break :blk &named_allocating.writer;
+                    } else unreachable;
+
+                    writer.writeAll("  ") catch break;
+
+                    writer.print("{s}", .{info.long}) catch break;
+
+                    if (info.short != 0) {
+                        writer.print(", -{c}", .{info.short}) catch break;
+                    }
+
+                    if (info.needs_value) switch (@typeInfo(Type)) {
+                        .@"enum" => |e| {
+                            writer.writeAll("    <") catch break;
+                            var first = true;
+                            for (e.fields) |f| {
+                                if (!first) writer.writeAll("|") catch break;
+                                writer.print("{s}", .{f.name}) catch break;
+                                first = false;
+                            }
+                            writer.writeAll(">") catch break;
+                        },
+                        .@"union" => |u| {
+                            writer.writeAll("    <") catch break;
+                            var first = true;
+                            for (u.fields) |f| {
+                                if (!first) writer.writeAll("|") catch break;
+                                writer.print("{s}", .{f.name}) catch break;
+                                first = false;
+                            }
+                            writer.writeAll("> [subcommand args...]") catch break;
+                        },
+                        else => writer.print(" <{}>", .{Type}) catch break,
+                    };
+
+                    if (!info.required) {
+                        writer.writeAll(" (optional)") catch break;
+                    }
+
+                    if (info.description.len != 0) {
+                        writer.writeAll("    ") catch break;
+                        writer.splatByteAll(' ', 50 -| countBeforeLastNewline(writer.buffered())) catch break;
+                        const padding = "\n" ++ " " ** countBeforeLastNewline(writer.buffered());
+                        var it = std.mem.splitScalar(u8, info.description, '\n');
+                        var first = true;
+                        while (it.next()) |line| {
+                            if (!first) writer.writeAll(padding) catch break;
+                            writer.writeAll(line) catch break;
+                            first = false;
+                        }
+                    }
+
+                    writer.writeByte('\n') catch break;
+                } else {
+                    if (has_positional) {
+                        allocating.writer.writeByte('\n') catch continue;
+                        allocating.writer.writeAll(positional_allocating.written()) catch continue;
+                    }
+                    if (has_named) {
+                        allocating.writer.writeByte('\n') catch continue;
+                        allocating.writer.writeAll(named_allocating.written()) catch continue;
+                    }
+                    return allocating.writer.buffered();
+                }
+            }
+        }
+    }
+
+    fn countBeforeLastNewline(s: []const u8) usize {
+        return if (std.mem.findScalarLast(u8, s, '\n')) |index|
+            s.len - 1 - index
+        else
+            s.len;
+    }
 };
 
 const Info = struct {
@@ -85,91 +210,6 @@ pub fn Value(T: type) type {
 fn isArgValue(T: type) bool {
     return @hasDecl(T, "Constructor") and
         @field(T, "Constructor") == Value;
-}
-
-pub fn message(Container: type) []const u8 {
-    return &(comptime @as(
-        *const [messageHelper(Container).len]u8,
-        @ptrCast(messageHelper(Container)),
-    ).*);
-}
-
-fn messageHelper(Container: type) []const u8 {
-    comptime {
-        var i = 1024;
-        while (true) : (i *= 4) {
-            var buf: [i]u8 = undefined;
-            var fba: std.heap.FixedBufferAllocator = .init(&buf);
-            const a = fba.allocator();
-
-            var positional_allocating: std.Io.Writer.Allocating = .init(a);
-            var named_allocating: std.Io.Writer.Allocating = .init(a);
-
-            for (@typeInfo(Container).@"struct".fields) |field| {
-                switch (field.type) {
-                    Help => {
-                        // writer.writeAll("  --help\n") catch break;
-                        continue;
-                    },
-                    else => {},
-                }
-
-                if (!isArgValue(field.type)) continue;
-                const arg = field.defaultValue().?;
-                const Type = @field(field.type, "Type");
-                const info: Info = arg.info;
-                const writer = if (info.isPositional())
-                    &positional_allocating.writer
-                else if (info.isNamed())
-                    &named_allocating.writer
-                else
-                    unreachable;
-
-                writer.writeAll("  ") catch break;
-
-                // long option
-                writer.print("{s}", .{info.long}) catch break;
-
-                // short option
-                if (info.short != 0) {
-                    writer.print(", -{c}", .{info.short}) catch break;
-                }
-
-                if (info.needs_value) switch (@typeInfo(Type)) {
-                    .@"enum" => |e| {
-                        writer.writeAll(" <") catch break;
-                        var first = true;
-                        for (e.fields) |f| {
-                            if (!first) writer.writeAll(", ") catch break;
-                            writer.print("{s}", .{f.name}) catch break;
-                            first = false;
-                        }
-                        writer.writeAll(">") catch break;
-                    },
-                    else => writer.print(" <{}>", .{Type}) catch break,
-                };
-
-                // required / optional
-                if (!info.required) {
-                    writer.writeAll(" (optional)") catch break;
-                }
-
-                // description
-                if (info.description.len != 0) {
-                    writer.print("    {s}", .{info.description}) catch break;
-                }
-
-                writer.writeByte('\n') catch break;
-            } else {
-                var allocating: std.Io.Writer.Allocating = .init(a);
-                const writer = &allocating.writer;
-                writer.writeAll(positional_allocating.writer.buffered()) catch continue;
-                writer.writeAll("\n\n") catch continue;
-                writer.writeAll(named_allocating.writer.buffered()) catch continue;
-                return writer.buffered();
-            }
-        }
-    }
 }
 
 fn staticCheck(Container: type) void {
@@ -262,7 +302,7 @@ pub fn parse(Container: type, args: []const []const u8) !Container {
                         const field_ptr: *Help = &@field(container, field.name);
                         if (field_ptr.match(arg)) {
                             if (field_ptr.message.len == 0) {
-                                field_ptr.message = comptime message(Container);
+                                field_ptr.message = Help.defaultMessage(Container);
                             }
                             field_ptr.value = true;
                             return container;
