@@ -1,6 +1,5 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const testing = std.testing;
 const assert = std.debug.assert;
 
 pub const tag = .arg;
@@ -77,7 +76,7 @@ pub fn Value(T: type) type {
         /// populated by parse(), could assign a default value by user
         value: Type = undefined,
         /// used by parse()
-        const Type = T;
+        pub const Type = T;
         /// identify this type is an instance of Value, see isArg()
         const Constructor = Value;
     };
@@ -164,9 +163,9 @@ fn messageHelper(Container: type) []const u8 {
             } else {
                 var allocating: std.Io.Writer.Allocating = .init(a);
                 const writer = &allocating.writer;
-                try writer.writeAll(positional_allocating.writer.buffered());
-                try writer.writeAll("\n\n");
-                try writer.writeAll(named_allocating.writer.buffered());
+                writer.writeAll(positional_allocating.writer.buffered()) catch continue;
+                writer.writeAll("\n\n") catch continue;
+                writer.writeAll(named_allocating.writer.buffered()) catch continue;
                 return writer.buffered();
             }
         }
@@ -281,7 +280,6 @@ pub fn parse(Container: type, args: []const []const u8) !Container {
                 const value = blk: {
                     if (info.isPositional()) {
                         nth_postional_field += 1;
-                        assert(nth_postional_field <= nth_positional_arg);
                         if (nth_postional_field == nth_positional_arg) {
                             break :blk arg;
                         } else {
@@ -348,20 +346,20 @@ test "arg input output" {
 
     {
         const args = try parse(Args, &.{ "abc", "123" });
-        try testing.expectEqualStrings("abc", args.input.value);
-        try testing.expectEqualStrings("123", args.output.value);
-        try testing.expectEqual(3, args.log_level.value);
+        try std.testing.expectEqualStrings("abc", args.input.value);
+        try std.testing.expectEqualStrings("123", args.output.value);
+        try std.testing.expectEqual(3, args.log_level.value);
     }
 
     {
         const args = try parse(Args, &.{ "abc", "123", "--level=100" });
-        try testing.expectEqualStrings("abc", args.input.value);
-        try testing.expectEqualStrings("123", args.output.value);
-        try testing.expectEqual(100, args.log_level.value);
+        try std.testing.expectEqualStrings("abc", args.input.value);
+        try std.testing.expectEqualStrings("123", args.output.value);
+        try std.testing.expectEqual(100, args.log_level.value);
     }
 
     {
         const args = try parse(Args, &.{ "abc", "123", "--level=100", "--help" });
-        try testing.expectEqual(true, args.help.value);
+        try std.testing.expectEqual(true, args.help.value);
     }
 }

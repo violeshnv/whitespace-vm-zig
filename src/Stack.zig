@@ -52,6 +52,10 @@ pub fn deinit(self: *Stack) void {
     self.* = undefined;
 }
 
+pub fn clear(self: *Stack) void {
+    self.storage.clearAndFree();
+}
+
 pub fn empty(self: Stack) bool {
     return self.storage.items.len == 0;
 }
@@ -148,7 +152,7 @@ pub fn slide(self: *Stack, n: usize) void {
 }
 
 pub fn reverse(self: *Stack, begin: usize, end: usize) void {
-    if (begin == end) return;
+    if (end - begin <= 1) return;
     var it = self.iterate();
     var begin_len: usize = 0;
     var len: usize = 0;
@@ -650,7 +654,7 @@ pub fn inInt(self: *Stack, reader: *std.Io.Reader) !void {
 
     var signbit: u1 = undefined;
     while (reader.peekByte()) |byte| switch (byte) {
-        ' ' => reader.toss(1),
+        ' ', '\t', '\n' => reader.toss(1),
         '-' => {
             signbit = 1;
             reader.toss(1);
@@ -660,7 +664,10 @@ pub fn inInt(self: *Stack, reader: *std.Io.Reader) !void {
             signbit = 0;
             break;
         },
-        else => return error.InvalidInteger,
+        else => {
+            log.err("inInt: invalid character {c}", .{byte});
+            return error.InvalidInteger;
+        },
     } else |e| return e;
 
     var push_count: usize = 0;
@@ -740,7 +747,7 @@ pub fn outLast(self: *Stack, writer: *std.Io.Writer) (Allocator.Error || std.Io.
     try writer.flush();
 }
 
-const endian = @import("io.zig").endian;
+const endian = @import("decode.zig").endian;
 
 pub fn dump(self: Stack, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.writeInt(u32, @intCast(self.storage.items.len), endian);

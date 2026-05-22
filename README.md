@@ -19,7 +19,7 @@ This is an experimental project focused on low-level design.
 git clone https://codeberg.org/violeshnv/whitespace-vm-zig.git
 cd whitespace-vm-zig
 
-zig build -Doptimize=ReleaseSafe run -- interpret src/count.ws count.binary
+zig build -Doptimize=ReleaseSafe run -- interpret program/count.ws count.binary
 zig build -Doptimize=ReleaseSafe run -- execute count.binary
 # or
 zig build -Doptimize=ReleaseSafe run -- debug count.binary
@@ -30,7 +30,7 @@ zig build -Doptimize=ReleaseSafe run -- debug count.binary
 This will print 0 to 10 to the terminal.
 
 ```bash
-m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- interpret src/count.ws count.binary
+m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- interpret program/count.ws count.binary
 m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- execute count.binary
 1
 2

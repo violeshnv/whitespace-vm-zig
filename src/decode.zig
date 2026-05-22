@@ -24,15 +24,12 @@ pub fn readCode(
     allocator: Allocator,
 ) !?Code {
     const op = try readOp(reader, tree) orelse return null;
-    const limbs: Limbs = if (op.param) blk: {
-        const limbs = try readLimbs(
-            reader,
-            allocator,
-            Code.tokenByteToBit,
-            @intFromEnum(Code.Token.line_feed),
-        );
-        break :blk .init(limbs);
-    } else undefined;
+    const limbs: Limbs = if (!op.param)
+        undefined
+    else if (op.group == .flow)
+        try readLabel(reader, allocator)
+    else
+        try readInteger(reader, allocator);
     return .{ .op = op, .arg = limbs };
 }
 
@@ -56,16 +53,62 @@ pub fn readOp(
     }
 }
 
+pub fn readInteger(
+    reader: *std.Io.Reader,
+    allocator: Allocator,
+) !Limbs {
+    return try readLimbs(
+        reader,
+        allocator,
+        &.{},
+        Code.tokenByteToBit,
+        @intFromEnum(Code.Token.line_feed),
+    );
+}
+
+/// Same as readLimbs() - 1 to allow 0 and -0 to be different
+pub fn readLabel(
+    reader: *std.Io.Reader,
+    allocator: Allocator,
+) !Limbs {
+    const zero, const one = comptime blk: {
+        var zero: ?u8 = null;
+        var one: ?u8 = null;
+        for (0..std.math.maxInt(u8) + 1) |c| {
+            if (Code.tokenByteToBit(c)) |t| {
+                switch (t) {
+                    0 => zero = c,
+                    1 => one = c,
+                }
+                if (zero != null and one != null) break :blk .{ zero.?, one.? };
+            }
+        } else unreachable;
+    };
+
+    return try readLimbs(
+        reader,
+        allocator,
+        &.{ zero, one },
+        Code.tokenByteToBit,
+        @intFromEnum(Code.Token.line_feed),
+    );
+}
+
+/// Read limbs from reader until delimiter is found. `prepend` is used to prepend bits
+/// before the first bit read from reader.  Then the bits are stored in twos complement
+/// in result.
 pub fn readLimbs(
     reader: *std.Io.Reader,
     allocator: Allocator,
+    prepend: []const u8,
     comptime transform: fn (u8) ?u1,
     comptime delimiter: u8,
-) ![]Limb {
+) !Limbs {
     comptime assert(transform(delimiter) == null);
 
     var allocating: std.Io.Writer.Allocating = .init(allocator);
     defer allocating.deinit();
+    try allocating.writer.writeAll(prepend);
 
     _ = try reader.streamDelimiter(&allocating.writer, delimiter);
     reader.toss(1);
@@ -75,7 +118,7 @@ pub fn readLimbs(
     for (buf) |byte| {
         bit_count += @intFromBool(transform(byte) != null);
     }
-    if (bit_count == 0) return &.{};
+    if (bit_count == 0) return .zero;
 
     const limbs = try allocator.alloc(
         Limb,
@@ -115,7 +158,7 @@ pub fn readLimbs(
         if (carry != 0) assert(std.mem.allEqual(Limb, limbs, 0));
     }
 
-    return limbs;
+    return .init(limbs);
 }
 
 fn transform01(b: u8) ?u1 {
@@ -126,6 +169,7 @@ fn transform01(b: u8) ?u1 {
     };
 }
 
+/// Using this, the source codes can be written in [Space] [Tab] [LF] instead of ' ' '\t' '\n'.
 pub const HumanReadableConverter = struct {
     source: *std.Io.Reader,
     interface: std.Io.Reader,

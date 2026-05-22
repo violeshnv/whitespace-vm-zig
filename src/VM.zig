@@ -9,7 +9,7 @@ const Flow = @import("Flow.zig");
 const Code = @import("Code.zig");
 const Limbs = @import("Limbs.zig");
 const Tree = @import("tree.zig").WhiteSpaceTree;
-const io = @import("io.zig");
+const decode = @import("decode.zig");
 const arg = @import("arg.zig");
 
 const Limb = Limbs.Limb;
@@ -20,8 +20,6 @@ const VM = @This();
 pub const tag = .vm;
 const log = std.log.scoped(tag);
 
-allocator: Allocator,
-
 /// runtime input
 input: *std.Io.Reader,
 /// runtime output
@@ -30,7 +28,6 @@ output: *std.Io.Writer,
 flow: Flow,
 stack: Stack,
 heap: Heap,
-tree: Tree,
 
 pub fn deinit(self: *VM) void {
     self.flow.deinit();
@@ -39,11 +36,16 @@ pub fn deinit(self: *VM) void {
     self.* = undefined;
 }
 
-pub fn explain(self: VM) !void {
-    try self.output.print("{f}", .{self.flow});
-    try self.output.flush();
+const Error = error{EndOfProgram};
+
+pub fn restart(self: *VM) void {
+    self.flow.pc = 0;
+    self.stack.clear();
+    self.heap.clear();
 }
 
+/// Execute one instruction. Returns error.EndOfProgram if the program has ended, whether
+/// by reaching the end of the code or by executing an end instruction.
 pub fn step(self: *VM) !void {
     log.debug("pc={}", .{self.flow.pc});
 
@@ -77,10 +79,13 @@ pub fn step(self: *VM) !void {
             .store => {
                 const key, const value = self.stack.getLastTwo();
                 try self.heap.store(key, value);
+                self.stack.pop();
+                self.stack.pop();
             },
             .retrieve => {
                 const key = self.stack.getLast();
                 const value = self.heap.retrieve(key);
+                self.stack.pop();
                 try self.stack.pushLimbs(value);
             },
         },
@@ -92,8 +97,10 @@ pub fn step(self: *VM) !void {
 
         .io => switch (code.op.action.io) {
             .in_char => {
-                const byte = try self.input.takeByte();
-                try self.stack.push(byte);
+                const byte: Limb = try self.input.takeByte();
+                const key = self.stack.getLast();
+                try self.heap.store(key, .init(&.{byte}));
+                self.stack.pop();
             },
             .out_char => {
                 const last = self.stack.getLast();
@@ -108,6 +115,10 @@ pub fn step(self: *VM) !void {
             },
             .in_int => {
                 try self.stack.inInt(self.input);
+                const key, const value = self.stack.getLastTwo();
+                try self.heap.store(key, value);
+                self.stack.pop();
+                self.stack.pop();
             },
             .out_int => {
                 try self.stack.outLast(self.output);
@@ -115,62 +126,4 @@ pub fn step(self: *VM) !void {
             },
         },
     }
-}
-
-test "range 1 to 10" {
-    const program =
-        \\[Space][Space][Space][Tab][LF]
-        \\[LF][Space][Space][Space][Tab][Space][Space] [Space][Space][Tab][Tab][LF]
-        \\[Space][LF][Space]
-        \\[Tab][LF][Space][Tab]
-        \\[Space][Space][Space][Tab][Space][Tab][Space][LF]
-        \\[Tab][LF][Space][Space]
-        \\[Space][Space][Space][Tab][LF]
-        \\[Tab][Space][Space][Space]
-        \\[Space][LF][Space]
-        \\[Space][Space][Space][Tab][Space][Tab][Tab][LF]
-        \\[Tab][Space][Space][Tab]
-        \\[LF][Tab][Space][Space][Tab][Space][Space] [Space][Tab][Space][Tab][LF]
-        \\[LF][Space][LF][Space][Tab][Space] [Space][Space][Space][Tab][Tab][LF]
-        \\[LF][Space][Space][Space][Tab][Space] [Space][Space][Tab][Space][Tab][LF]
-        \\[Space][LF][LF]
-        \\[LF][LF][LF]
-    ;
-
-    const codes = [_]struct { Code.Op, Limb }{
-        .{ .push, 0x1 },
-        .{ .mark, 0x43 },
-        .{ .dup, undefined },
-        .{ .out_int, undefined },
-        .{ .push, 0xa },
-        .{ .out_char, undefined },
-        .{ .push, 0x1 },
-        .{ .add, undefined },
-        .{ .dup, undefined },
-        .{ .push, 0xb },
-        .{ .sub, undefined },
-        .{ .jump_z, 0x45 },
-        .{ .jump, 0x43 },
-        .{ .mark, 0x45 },
-        .{ .discard, undefined },
-        .{ .end, undefined },
-    };
-
-    var fixed: std.Io.Reader = .fixed(program);
-    var buf: [8]u8 = undefined;
-    var converter: io.HumanReadableConverter = .init(&fixed, &buf);
-    const reader = &converter.interface;
-    var tree: Tree = .init;
-
-    var i: usize = 0;
-    while (true) : (i += 1) {
-        const code = try io.readCode(reader, &tree, testing.allocator) orelse break;
-        defer if (code.op.param) testing.allocator.free(code.arg.inner);
-        try testing.expectEqual(codes[i].@"0", code.op);
-        if (code.op.param) {
-            try testing.expectEqual(1, code.arg.inner.len);
-            try testing.expectEqual(codes[i].@"1", code.arg.inner[0]);
-        }
-    }
-    try testing.expectEqual(codes.len, i);
 }

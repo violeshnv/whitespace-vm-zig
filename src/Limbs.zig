@@ -6,10 +6,6 @@ const assert = std.debug.assert;
 
 pub const Limbs = @This();
 
-inner: []const Limb,
-
-pub const zero: Limbs = .init(&.{0});
-
 /// For large integer storage
 pub const Limb = @Int(.unsigned, config.limb_bitwidth);
 /// For small integer calculation
@@ -18,6 +14,11 @@ pub const SignedLimbs = []const SignedLimb;
 pub const DoubleLimb = @Int(.unsigned, @bitSizeOf(Limb) * 2);
 pub const SignedDoubleLimb = @Int(.signed, @bitSizeOf(DoubleLimb));
 
+inner: []const Limb,
+
+pub const zero: Limbs = .init(&.{0});
+
+/// Assert limbs is not empty
 pub fn init(inner: []const Limb) Limbs {
     assert(inner.len != 0);
     return .{ .inner = inner };
@@ -125,7 +126,7 @@ pub const Tag = enum(u2) {
     neg_large = 0b10,
     neg_small = 0b11,
 
-    /// Only large Integer needs explicit init
+    /// Only large Integer needs explicit init, small Integers just @bitCast
     pub fn init(sign_bit: u1) Tag {
         return switch (sign_bit) {
             0 => .pos_large,
