@@ -8,6 +8,9 @@ const Heap = @This();
 const Limbs = @import("Limbs.zig");
 const Limb = Limbs.Limb;
 
+const tag = .heap;
+const log = std.log.scoped(tag);
+
 const Value = union {
     limbs: [limb_count]Limb,
     pair_list: PairList,
@@ -32,8 +35,14 @@ pub fn deinit(self: *Heap) void {
     self.* = undefined;
 }
 
+pub fn clear(self: *Heap) void {
+    self.map.clearAndFree();
+}
+
 /// If there isn't a corresponding key, returns .zero.
 pub fn retrieve(self: *Heap, limbs: Limbs) Limbs {
+    log.debug("Heap.retrieve: key={f}", .{limbs});
+
     const int: Integer = .init(limbs);
     if (int.tag.isSmall()) if (self.map.getPtr(int)) |value| {
         return .normalize(.init(&value.limbs));
@@ -49,6 +58,8 @@ pub fn retrieve(self: *Heap, limbs: Limbs) Limbs {
 }
 
 pub fn store(self: *Heap, key: Limbs, value: Limbs) Allocator.Error!void {
+    log.debug("Heap.store: key={f} value={f}", .{ key, value });
+
     if (value.inner.len <= Value.limb_count) if (key.small()) |small_key| {
         var v: Value = .{ .limbs = @splat(value.signext()) };
         @memcpy(v.limbs[0..value.inner.len], value.inner);
@@ -89,7 +100,7 @@ pub fn format(self: Heap, writer: *std.Io.Writer) std.Io.Writer.Error!void {
 }
 
 /// Different from other Integer types, this Integer type needs no storage and is completely
-/// derived from limbs.
+/// derived from limbs, but it's not unique for every limbs.
 const Integer = packed struct {
     payload: packed union { _: Limbs.Small, hash: Hash },
     tag: Limbs.Tag,

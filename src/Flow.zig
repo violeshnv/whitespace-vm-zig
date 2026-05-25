@@ -4,9 +4,10 @@ const assert = std.debug.assert;
 
 const Code = @import("Code.zig");
 const Stack = @import("Stack.zig");
+const decode = @import("decode.zig");
 const Limbs = @import("Limbs.zig");
 const Limb = Limbs.Limb;
-const io = @import("io.zig");
+const SignedLimb = Limbs.SignedLimb;
 
 const Flow = @This();
 
@@ -58,6 +59,11 @@ pub fn finishAppending(self: *Flow) void {
 
 /// Part of compilating whitespace program, relocating labeled jumps to actuall address.
 pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
+    log.debug("Flow.appendCode: code.op={s} code.arg={f}", .{
+        code.op.name(),
+        code.arg,
+    });
+
     try self.codes.append(self.allocator, code);
     const len = self.codes.code_list.len;
     const last_arg = &self.codes.code_list.items(.arg)[len - 1];
@@ -65,6 +71,7 @@ pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
         switch (code.op.action.flow) {
             .mark => { // mark must be handled before program running
                 const pc: Pc = @intCast(len);
+                log.debug("relocating {}", .{self.codes.lookup(last_arg)});
                 try self.label_to_location.putNoClobber(self.allocator, last_arg.*, pc);
                 var i: usize = 0;
                 while (i != self.to_be_relocated.items.len) {
@@ -100,6 +107,7 @@ pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
 /// Pop last stack item in conditional jumps.
 /// If there is no more Code, returns null.
 pub fn next(self: *Flow, stack: *Stack) Allocator.Error!?Code {
+    log.debug("Flow.next: pc={}", .{self.pc});
     if (self.pc == self.codes.code_list.len) return null;
     assert(self.pc < self.codes.code_list.len);
 
@@ -133,15 +141,21 @@ pub fn next(self: *Flow, stack: *Stack) Allocator.Error!?Code {
 }
 
 fn call(self: *Flow, label: Integer) Allocator.Error!void {
+    log.debug("Flow.call: label={f}", .{self.codes.lookup(&label)});
     try self.backtrace.append(self.allocator, self.pc);
     self.jump(label);
 }
 
 pub fn jump(self: *Flow, label: Integer) void {
+    log.debug("Flow.jump: label={f}", .{self.codes.lookup(&label)});
     self.pc = @intCast(@as(Limb, @bitCast(label)));
 }
 
 pub fn back(self: *Flow) void {
+    log.debug("Flow.back: pc={} back_pc={}", .{
+        self.pc,
+        self.backtrace.getLast(),
+    });
     self.pc = self.backtrace.pop().?;
 }
 
@@ -248,6 +262,7 @@ pub const Codes = struct {
         };
     }
 
+    /// The result may be int itself, so the argument must be passed by pointer to avoid copying.
     fn lookup(self: Codes, int: *const Integer) Limbs {
         if (int.tag.isSmall()) return .init(@ptrCast(int));
         return .init(self.arg_storage.items[int.payload.slice.offset..][0..int.payload.slice.len]);
@@ -317,12 +332,11 @@ pub const Codes = struct {
         }
     };
 
-    const endian = @import("io.zig").endian;
+    const endian = decode.endian;
     const header: Header = .{};
 
     pub fn dump(self: Codes, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try header.dump(writer);
-
         { // code_list
             const slice = self.code_list.slice();
             try writer.writeInt(u32, @intCast(slice.len), endian);
@@ -385,3 +399,61 @@ const Integer = packed struct {
         },
     };
 };
+
+test "range 1 to 10" {
+    const program =
+        \\[Space][Space][Space][Tab][LF]
+        \\[LF][Space][Space][Space][Tab][Space][Space] [Space][Space][Tab][Tab][LF]
+        \\[Space][LF][Space]
+        \\[Tab][LF][Space][Tab]
+        \\[Space][Space][Space][Tab][Space][Tab][Space][LF]
+        \\[Tab][LF][Space][Space]
+        \\[Space][Space][Space][Tab][LF]
+        \\[Tab][Space][Space][Space]
+        \\[Space][LF][Space]
+        \\[Space][Space][Space][Tab][Space][Tab][Tab][LF]
+        \\[Tab][Space][Space][Tab]
+        \\[LF][Tab][Space][Space][Tab][Space][Space] [Space][Tab][Space][Tab][LF]
+        \\[LF][Space][LF][Space][Tab][Space] [Space][Space][Space][Tab][Tab][LF]
+        \\[LF][Space][Space][Space][Tab][Space] [Space][Space][Tab][Space][Tab][LF]
+        \\[Space][LF][LF]
+        \\[LF][LF][LF]
+    ;
+
+    const codes = [_]struct { Code.Op, Limb }{
+        .{ .push, 0x1 },
+        .{ .mark, 0x43 },
+        .{ .dup, undefined },
+        .{ .out_int, undefined },
+        .{ .push, 0xa },
+        .{ .out_char, undefined },
+        .{ .push, 0x1 },
+        .{ .add, undefined },
+        .{ .dup, undefined },
+        .{ .push, 0xb },
+        .{ .sub, undefined },
+        .{ .jump_z, 0x45 },
+        .{ .jump, 0x43 },
+        .{ .mark, 0x45 },
+        .{ .discard, undefined },
+        .{ .end, undefined },
+    };
+
+    var fixed: std.Io.Reader = .fixed(program);
+    var buf: [8]u8 = undefined;
+    var converter: decode.HumanReadableConverter = .init(&fixed, &buf);
+    const reader = &converter.interface;
+    var tree: @import("tree.zig").WhiteSpaceTree = .init;
+
+    var i: usize = 0;
+    while (true) : (i += 1) {
+        const code = try decode.readCode(reader, &tree, std.testing.allocator) orelse break;
+        defer if (code.op.param) std.testing.allocator.free(code.arg.inner);
+        try std.testing.expectEqual(codes[i].@"0", code.op);
+        if (code.op.param) {
+            try std.testing.expectEqual(1, code.arg.inner.len);
+            try std.testing.expectEqual(codes[i].@"1", code.arg.inner[0]);
+        }
+    }
+    try std.testing.expectEqual(codes.len, i);
+}

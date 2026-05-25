@@ -3,6 +3,7 @@ const assert = std.debug.assert;
 
 const Code = @import("Code.zig");
 
+/// Flattened prefix tree of paths of all ops. The tree is computed at compile time.
 pub const WhiteSpaceTree = Tree(blk: {
     var kvs: [Code.all_ops.len]KV = undefined;
     for (Code.all_ops, &kvs) |op, *kv| {
@@ -14,9 +15,12 @@ pub const WhiteSpaceTree = Tree(blk: {
 const KV = struct { []const u8, Code.Op };
 const KVs = []const KV;
 
+/// Given paths of all ops, construct a prefix tree. The tree is flattened into an array.
 fn Tree(comptime kvs: KVs) type {
     // TODO calculate this
     @setEvalBranchQuota(5000);
+
+    // the count of nodes in the tree
     const count = blk: {
         var set: []const []const u8 = &.{""}; // "" for root
         for (kvs) |entry| {
@@ -54,6 +58,7 @@ fn Tree(comptime kvs: KVs) type {
             };
         }
 
+        /// leaf and all children be the same
         pub fn eql(self: Node, other: Node) bool {
             return self.leaf == other.leaf and inline for (comptime std.meta.fieldNames(Children)) |name| {
                 if (@field(self.children, name) != @field(self.children, name)) break false;
@@ -98,6 +103,8 @@ fn Tree(comptime kvs: KVs) type {
 
         pub const init: Self = .{ .curr = nodes[0] };
 
+        /// Traverse down the tree according to token. If it starts from a leaf, returns null.
+        /// Otherwise returns the node after traversing down.
         pub fn update(self: *Self, token: Code.Token) ?Node {
             const next = self.curr.child(token);
             if (next == .uncomputed) return null;
@@ -106,12 +113,13 @@ fn Tree(comptime kvs: KVs) type {
         }
 
         pub fn reset(self: *Self) void {
-            self.curr = nodes[0];
+            self.* = init;
         }
 
         var path_buf: [nodes.len]u8 = undefined;
 
-        /// Slow, for debug and error message
+        /// Slow, for debug and error message.  Backtraces the path from the current node
+        /// to the root, and returns the corresponding token sequence.
         pub fn path(self: Self) []const u8 {
             var index = for (nodes, 0..) |node, i| {
                 if (node.eql(self.curr)) break i;

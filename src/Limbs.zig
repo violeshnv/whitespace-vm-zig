@@ -1,14 +1,10 @@
-//! Limbs is represented in twos complement.
+//! Limbs are represented in twos complement.
 
 const std = @import("std");
 const config = @import("config");
 const assert = std.debug.assert;
 
 pub const Limbs = @This();
-
-inner: []const Limb,
-
-pub const zero: Limbs = .init(&.{0});
 
 /// For large integer storage
 pub const Limb = @Int(.unsigned, config.limb_bitwidth);
@@ -18,6 +14,11 @@ pub const SignedLimbs = []const SignedLimb;
 pub const DoubleLimb = @Int(.unsigned, @bitSizeOf(Limb) * 2);
 pub const SignedDoubleLimb = @Int(.signed, @bitSizeOf(DoubleLimb));
 
+inner: []const Limb,
+
+pub const zero: Limbs = .init(&.{0});
+
+/// Assert limbs is not empty
 pub fn init(inner: []const Limb) Limbs {
     assert(inner.len != 0);
     return .{ .inner = inner };
@@ -117,6 +118,10 @@ pub fn format(self: Limbs, writer: *std.Io.Writer) !void {
 comptime {
     assert(@bitSizeOf(Limb) != 0);
     assert(@bitSizeOf(Limb) % 8 == 0);
+    // TODO It is possible to support Limb bigger than usize, and the code already supports it.
+    // TODO It just needs some more @intCast to downcast to usize for indexing and bit manipulation.
+    // TODO So, it is an unimplemented feature for now.
+    assert(std.math.isPowerOfTwo(@sizeOf(Limb)));
 }
 
 pub const Tag = enum(u2) {
@@ -125,7 +130,7 @@ pub const Tag = enum(u2) {
     neg_large = 0b10,
     neg_small = 0b11,
 
-    /// Only large Integer needs explicit init
+    /// Only large Integer needs explicit init, small Integers just @bitCast
     pub fn init(sign_bit: u1) Tag {
         return switch (sign_bit) {
             0 => .pos_large,

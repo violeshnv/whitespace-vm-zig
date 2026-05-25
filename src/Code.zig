@@ -6,7 +6,7 @@ const Limbs = @import("Limbs.zig");
 const Code = @This();
 
 op: Op,
-/// For op without a paramater, arg is guaranteed to be Limbs.zero
+/// For op without a paramater, arg is undefined
 arg: Limbs,
 
 pub const Token = enum(u8) { space = ' ', tab = '\t', line_feed = '\n' };
@@ -28,8 +28,8 @@ pub const Op = packed struct {
         flow: enum(u3) { mark, call, jump, jump_z, jump_n, back, end },
         io: enum(u3) { in_char, in_int, out_char, out_int },
     },
-    param: bool = false,
     _: u1 = 0,
+    param: bool = false,
 
     pub fn name(self: Op) [:0]const u8 {
         return switch (self.group) {
@@ -75,6 +75,8 @@ pub const Op = packed struct {
     pub const out_char: Op = .{ .group = .io, .action = .{ .io = .out_char } };
     pub const out_int: Op = .{ .group = .io, .action = .{ .io = .out_int } };
 
+    /// The sequence representing this op in source code.
+    /// For example, Op.push corresponds to "  " (two spaces).
     pub fn path(self: Op) [:0]const u8 {
         return switch (self.group) {
             inline else => |group| switch (@field(self.action, @tagName(group))) {

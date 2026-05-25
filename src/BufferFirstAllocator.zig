@@ -1,5 +1,4 @@
 const std = @import("std");
-const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 
@@ -56,7 +55,7 @@ fn free(ptr: *anyopaque, memory: []u8, alignment: Alignment, ret_addr: usize) vo
 test BufferFirstAllocator {
     inline for (.{ 0, 2, 8, 64, 1024, 4096 }) |len| {
         var buf: [len]u8 = undefined;
-        var bfa: BufferFirstAllocator = .init(&buf, testing.allocator);
+        var bfa: BufferFirstAllocator = .init(&buf, std.testing.allocator);
         try std.heap.testAllocator(bfa.allocator());
     }
 }
