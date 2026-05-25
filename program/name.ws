@@ -1,2 +1,0 @@
-Ask the user for their
-name. Then say hello.
