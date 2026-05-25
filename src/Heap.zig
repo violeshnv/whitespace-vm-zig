@@ -41,7 +41,7 @@ pub fn clear(self: *Heap) void {
 
 /// If there isn't a corresponding key, returns .zero.
 pub fn retrieve(self: *Heap, limbs: Limbs) Limbs {
-    log.debug("heap.retrieve: key={f}", .{limbs});
+    log.debug("Heap.retrieve: key={f}", .{limbs});
 
     const int: Integer = .init(limbs);
     if (int.tag.isSmall()) if (self.map.getPtr(int)) |value| {
@@ -58,7 +58,7 @@ pub fn retrieve(self: *Heap, limbs: Limbs) Limbs {
 }
 
 pub fn store(self: *Heap, key: Limbs, value: Limbs) Allocator.Error!void {
-    log.debug("heap.store: key={f} value={f}", .{ key, value });
+    log.debug("Heap.store: key={f} value={f}", .{ key, value });
 
     if (value.inner.len <= Value.limb_count) if (key.small()) |small_key| {
         var v: Value = .{ .limbs = @splat(value.signext()) };

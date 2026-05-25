@@ -18,20 +18,19 @@ This is an experimental project focused on low-level design.
 ```bash
 git clone https://codeberg.org/violeshnv/whitespace-vm-zig.git
 cd whitespace-vm-zig
-
-zig build -Doptimize=ReleaseSafe run -- interpret program/count.ws count.binary
-zig build -Doptimize=ReleaseSafe run -- execute count.binary
-# or
-zig build -Doptimize=ReleaseSafe run -- debug count.binary
+# print 1 to 10
+zig build run -Doptimize=ReleaseSafe -- run program/count.ws
 ```
 
 `count.ws` is from Whitespace language's [official website](https://web.archive.org/web/20150618184706/http://compsoc.dur.ac.uk/whitespace/tutorial.php).
 
-This will print 0 to 10 to the terminal.
+
+Example:
+
 
 ```bash
-m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- interpret program/count.ws count.binary
-m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- execute count.binary
+m@linux:~/whitespace-vm-zig$ zig build run -Doptimize=ReleaseSafe -- interpret program/count.ws count
+m@linux:~/whitespace-vm-zig$ zig build run -Doptimize=ReleaseSafe -- execute count
 1
 2
 3
@@ -42,15 +41,23 @@ m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- exe
 8
 9
 10
-m@linux:~/project/whitespace-vm-zig$ zig build -Doptimize=ReleaseSafe run -- debug count.binary
-::> ??
-error(arg): failed to parse '??': error.UnmatchedUnion
+m@linux:~/whitespace-vm-zig$ zig build run -Doptimize=ReleaseSafe -- debug count
+::> ?
+error(arg): failed to parse '?': error.UnmatchedUnion
 type 'help' to get help
 ::> help
 Commands for debug:
-    step [<int>]
-    input <string>
-    show <stack|heap|flow>
+    step [<int>]              Run n steps, default n is 1, if n is 0, run until the program
+                              finishes or waiting for input.
+    restart                   Restart the program. Input will be cleared.
+    input "<string>"          Input something to the program, the qoutes are required.
+                              Must input at once, e.g., you cannot input "1" and then input "2" to
+                              make the program receive "12", you have to input "12" at once.
+                              Next input will overwrite the previous input.
+                              To input ", just place it in the string and make sure it
+                              is not the first or last quote.
+                              To input \, use \\; to input newline, use \n.
+    show <stack|heap|flow>    show the content of stack, heap or flow.
 ::> step 1
 ::> show stack
 ----- stack top -----
@@ -60,7 +67,7 @@ Commands for debug:
 ----- empty heap ------
 ::> show flow
 0  | push     | 0x0000000000000001
-1  | mark     | 0x0000000000000043
+1  | mark     | 0x0000000000000143
 2  | dup
 3  | out_int
 4  | push     | 0x000000000000000a
@@ -72,13 +79,13 @@ Commands for debug:
 10 | sub
 11 | jump_z   | 0x000000000000000e // 14
 12 | jump     | 0x0000000000000002 // 2
-13 | mark     | 0x0000000000000045
+13 | mark     | 0x0000000000000145
 14 | discard
 15 | end
-16 | mark     | 0x0000000000616464
+16 | mark     | 0x0000000001616464
 17 | add
 18 | back
-19 | mark     | 0x0000007772697465
+19 | mark     | 0x0000017772697465
 20 | dup
 21 | retrieve
 22 | dup
@@ -87,11 +94,11 @@ Commands for debug:
 25 | push     | 0x0000000000000001
 26 | add
 27 | jump     | 0x0000000000000014 // 20
-28 | mark     | 0x0000000000000077726974655f656e64
+28 | mark     | 0x0000000000000177726974655f656e64
 29 | discard
 30 | discard
 31 | back
-32 | mark     | 0x0000000072656164
+32 | mark     | 0x0000000172656164
 33 | dup
 34 | dup
 35 | in_char
@@ -104,14 +111,14 @@ Commands for debug:
 42 | push     | 0x0000000000000001
 43 | add
 44 | jump     | 0x0000000000000021 // 33
-45 | mark     | 0x726561645f656e64
+45 | mark     | 0x0000000000000001726561645f656e64
 46 | discard
 47 | push     | 0x0000000000000001
 48 | add
 49 | push     | 0x0000000000000000
 50 | store
 51 | back
-52 | mark     | 0x006e65776c696e65
+52 | mark     | 0x016e65776c696e65
 53 | push     | 0x000000000000000a
 54 | push     | 0x000000000000000d
 55 | out_char

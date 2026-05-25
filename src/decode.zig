@@ -23,6 +23,9 @@ pub fn readCode(
     tree: *Tree,
     allocator: Allocator,
 ) !?Code {
+    log.debug("decode.readCode: start", .{});
+    defer log.debug("decode.readCode: end", .{});
+
     const op = try readOp(reader, tree) orelse return null;
     const limbs: Limbs = if (!op.param)
         undefined
@@ -37,6 +40,9 @@ pub fn readOp(
     reader: *std.Io.Reader,
     tree: *Tree,
 ) (ReadCommandError || std.Io.Reader.Error)!?Code.Op {
+    log.debug("decode.readOp: start", .{});
+    defer log.debug("decode.readOp: end", .{});
+
     while (reader.takeByte()) |byte| {
         const token = std.enums.fromInt(Code.Token, byte) orelse continue;
         const node = tree.update(token) orelse {
@@ -104,6 +110,8 @@ pub fn readLimbs(
     comptime transform: fn (u8) ?u1,
     comptime delimiter: u8,
 ) !Limbs {
+    log.debug("decode.readLimbs: start prepend={x}", .{prepend});
+    defer log.debug("decode.readLimbs: end", .{});
     comptime assert(transform(delimiter) == null);
 
     var allocating: std.Io.Writer.Allocating = .init(allocator);

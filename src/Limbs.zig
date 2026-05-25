@@ -1,4 +1,4 @@
-//! Limbs is represented in twos complement.
+//! Limbs are represented in twos complement.
 
 const std = @import("std");
 const config = @import("config");
@@ -118,6 +118,10 @@ pub fn format(self: Limbs, writer: *std.Io.Writer) !void {
 comptime {
     assert(@bitSizeOf(Limb) != 0);
     assert(@bitSizeOf(Limb) % 8 == 0);
+    // TODO It is possible to support Limb bigger than usize, and the code already supports it.
+    // TODO It just needs some more @intCast to downcast to usize for indexing and bit manipulation.
+    // TODO So, it is an unimplemented feature for now.
+    assert(std.math.isPowerOfTwo(@sizeOf(Limb)));
 }
 
 pub const Tag = enum(u2) {

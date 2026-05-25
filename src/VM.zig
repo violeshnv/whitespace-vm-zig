@@ -47,8 +47,6 @@ pub fn restart(self: *VM) void {
 /// Execute one instruction. Returns error.EndOfProgram if the program has ended, whether
 /// by reaching the end of the code or by executing an end instruction.
 pub fn step(self: *VM) !void {
-    log.debug("pc={}", .{self.flow.pc});
-
     const code = try self.flow.next(&self.stack) orelse return error.EndOfProgram;
 
     if (code.op.param) {

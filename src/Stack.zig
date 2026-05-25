@@ -1,3 +1,10 @@
+//! Stack of big integers for whitespace VM in the style of Programming without Pointers.
+//! All arthmetic operations are implemented on Stack.  Memory out of stack is not used when
+//! doing add, sub, mul, div, mod.  So BufferFirstAllocator is suitable for this Stack.
+//!
+//! Integer is represented in sentinel-encoded form on Stack.  Then sentinel indicates the
+//! length of limbs.
+
 const std = @import("std");
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -82,6 +89,10 @@ fn lookup(self: Stack, int: *Integer) Limbs {
 /// - get() for external use
 /// - at() for internal use
 fn at(self: Stack, index: Index) *Integer {
+    log.debug("Stack.at: limbs={f} index={}", .{
+        self.lookup(@ptrCast(&self.storage.items.ptr[@intFromEnum(index)])),
+        @intFromEnum(index),
+    });
     // Index may be out of range of items but within capability.
     // There are valid data in capability.
     return @ptrCast(&self.storage.items.ptr[@intFromEnum(index)]);
@@ -101,18 +112,18 @@ pub fn lastIndex(self: Stack) Index {
 }
 
 pub fn push(self: *Stack, limb: SignedLimb) Allocator.Error!void {
+    log.debug("Stack.push: int={} limb={}", .{ Integer, limb });
     const i: Integer = @bitCast(limb);
     if (i.tag.isSmall()) {
-        log.debug("create {} with signed int {}", .{ Integer, limb });
         return try self.storage.append(@bitCast(i));
     } else {
         return try self.pushLimbs(.init(@ptrCast(&limb)));
     }
 }
 
+/// limbs shouldn't be within storage.  Use dup() in that case.
 pub fn pushLimbs(self: *Stack, limbs: Limbs) Allocator.Error!void {
-    log.debug("create {} with limbs {f}", .{ Integer, limbs });
-    // limbs shouldn't be within storage
+    log.debug("Stack.pushLimbs: {} {f}", .{ Integer, limbs });
     try self.storage.ensureUnusedCapacity(limbs.inner.len + 1);
     const slice = self.storage.addManyAsSliceAssumeCapacity(limbs.inner.len);
     errdefer self.storage.items.len -= limbs.inner.len;
@@ -134,13 +145,17 @@ pub fn dup(self: *Stack, index_from_top: usize) Allocator.Error!void {
 }
 
 pub fn dupByIndex(self: *Stack, index: Index) Allocator.Error!void {
+    log.debug("Stack.dup: limbs={f} index={}", .{
+        self.at(index).asLimbs(),
+        @intFromEnum(index),
+    });
     const p = self.at(index);
-    log.debug("dup {f} at {}", .{ p.*, @intFromEnum(index) });
     const slice = try self.storage.addManyAsSlice(p.sliceLen());
     @memcpy(slice, self.at(index).asSlice());
 }
 
 pub fn slide(self: *Stack, n: usize) void {
+    log.debug("Stack.slide: n={}", .{n});
     if (n == 0) return;
     var it = self.iterate();
     const last = it.nextInt().?;
@@ -152,6 +167,7 @@ pub fn slide(self: *Stack, n: usize) void {
 }
 
 pub fn reverse(self: *Stack, begin: usize, end: usize) void {
+    log.debug("Stack.reverse: begin={} end={}", .{ begin, end });
     if (end - begin <= 1) return;
     var it = self.iterate();
     var begin_len: usize = 0;
@@ -179,10 +195,10 @@ pub fn swapLastTwo(self: *Stack) void {
 
 pub fn pop(self: *Stack) void {
     if (self.empty()) {
-        log.debug("pop empty stack", .{});
+        log.debug("Stack.pop: empty", .{});
         return;
     }
-    log.debug("pop {f}", .{self.at(self.lastIndex()).*});
+    log.debug("Stack.pop: limbs={f}", .{self.at(self.lastIndex()).*});
     self.storage.items.len -= self.at(self.lastIndex()).asSlice().len;
 }
 
@@ -196,7 +212,8 @@ fn lastTwoInt(self: Stack) [2]*Integer {
     return .{ self.at(next), self.at(last) };
 }
 
-/// allocating storage will invalidate the result
+/// Allocating storage will invalidate the result.  If inplace, never throw an Allocator.Error
+/// since the result will use the space of lhs and rhs.
 fn preserveSpaceForArithmetic(
     self: *Stack,
     lhs: *Integer,
@@ -204,6 +221,12 @@ fn preserveSpaceForArithmetic(
     comptime inplace: bool,
     comptime op: enum { add_sub, mul, div, mod, moddiv },
 ) Allocator.Error![]Limbs.Limb {
+    log.debug("Stack.preserveSpaceForArithmetic: lhs={f} rhs={f} inplace={} op={t}", .{
+        lhs.asLimbs(),
+        rhs.asLimbs(),
+        inplace,
+        op,
+    });
     assert(!lhs.tag.isSmall() or !rhs.tag.isSmall());
     const lhs_limbs, const rhs_limbs = .{ lhs.asLimbs(), rhs.asLimbs() };
 
@@ -255,6 +278,12 @@ fn implAddSub(
     comptime inplace: bool,
     comptime op: enum { add, sub },
 ) Allocator.Error!void {
+    log.debug("Stack.implAddSub: lhs_index={} rhs_index={} inplace={} op={t}", .{
+        @intFromEnum(lhs_index),
+        @intFromEnum(rhs_index),
+        inplace,
+        op,
+    });
     if (inplace) assert(std.mem.eql(Index, &self.lastTwoIndice(), &.{ lhs_index, rhs_index }));
 
     const lhs, const rhs = .{ self.at(lhs_index), self.at(rhs_index) };
@@ -344,6 +373,11 @@ pub fn negate(
     index: Index,
     comptime inplace: bool,
 ) Allocator.Error!void {
+    log.debug("Stack.negate: limbs={f} index={} inplace={}", .{
+        self.at(index).asLimbs(),
+        @intFromEnum(index),
+        inplace,
+    });
     var slice = blk: {
         const int = self.at(index);
         if (int.tag.isSmall()) {
@@ -385,6 +419,11 @@ pub fn abs(
     index: Index,
     comptime inplace: bool,
 ) Allocator.Error!void {
+    log.debug("Stack.abs: limbs={f} index={} inplace={}", .{
+        self.at(index).asLimbs(),
+        @intFromEnum(index),
+        inplace,
+    });
     const int = self.at(index);
     if (int.tag.signbit() != 0) return try self.negate(index, inplace);
     if (!inplace) try self.dupByIndex(index);
@@ -395,6 +434,10 @@ fn implMul(
     lhs_index: Index,
     rhs_index: Index,
 ) Allocator.Error!void {
+    log.debug("Stack.implMul: lhs_index={} rhs_index={}", .{
+        @intFromEnum(lhs_index),
+        @intFromEnum(rhs_index),
+    });
     const inplace = true;
     if (inplace) assert(std.mem.eql(Index, &self.lastTwoIndice(), &.{ lhs_index, rhs_index }));
 
@@ -457,13 +500,19 @@ pub fn mulInplace(self: *Stack) Allocator.Error!void {
     try self.implMul(lhs, rhs);
 }
 
-/// Semantically same as @divTrunc and @rem
+/// Semantically same as @divTrunc and @rem.  The div and mod result is the last and the
+/// next to last, respectively.
+///
 /// TODO the implementation is very slow, refactor to Knuth D
 fn implModDiv(
     self: *Stack,
     lhs_index: Index,
     rhs_index: Index,
 ) Allocator.Error!void {
+    log.debug("Stack.implModDiv: lhs_index={} rhs_index={}", .{
+        @intFromEnum(lhs_index),
+        @intFromEnum(rhs_index),
+    });
     const inplace = true;
     if (inplace) assert(std.mem.eql(Index, &self.lastTwoIndice(), &.{ lhs_index, rhs_index }));
 
@@ -639,7 +688,11 @@ pub fn format(self: Stack, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.flush();
 }
 
+/// Input an Integer in base 10.
 pub fn inInt(self: *Stack, reader: *std.Io.Reader) !void {
+    log.debug("Stack.inInt: start", .{});
+    defer log.debug("Stack.inInt: end", .{});
+
     const max10, const width = comptime blk: {
         var i = 1;
         var width = 0;
@@ -709,7 +762,11 @@ pub fn inInt(self: *Stack, reader: *std.Io.Reader) !void {
     if (signbit != 0) self.negate(self.lastIndex(), true) catch unreachable;
 }
 
+/// Output last Integer in base 10.
 pub fn outLast(self: *Stack, writer: *std.Io.Writer) (Allocator.Error || std.Io.Writer.Error)!void {
+    log.debug("Stack.inInt: start", .{});
+    defer log.debug("Stack.inInt: end", .{});
+
     const max10, const width: usize = comptime blk: {
         var i = 1;
         var width = 0;
@@ -766,12 +823,7 @@ comptime {
     assert(@alignOf(Integer) == @alignOf(Limb));
 }
 
-/// BigInteger optimized for whitespace VM.
-///
-/// It's intend to be used with another stack, otherwise you need to memorize the order of
-/// instantialized integers.
-///
-/// storage parameter must be const pointer, non-const ones is implemented in Stack
+/// The sentinel on Stack.  Memory before the Integer is the payload for large Integer.
 const Integer = packed struct {
     payload: packed union { _: Limbs.Small, len: Len },
     /// highest two bits
@@ -780,7 +832,7 @@ const Integer = packed struct {
     const Len = @Int(.unsigned, @bitSizeOf(Limbs.Small));
     const TooManyIntegers = error{TooManyIntegers};
 
-    /// i must be in storage
+    /// Integer must be in storage
     fn asLimbs(i: *const Integer) Limbs {
         if (i.tag.isSmall()) return .init(@ptrCast(i[0..1]));
         const p: [*]const Limb = @ptrCast(i);

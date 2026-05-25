@@ -74,12 +74,14 @@ fn intepretSource(
 
     const source = if (source_file.len == 0)
         std.Io.File.stdin()
-    else
-        try cwd.openFile(
+    else blk: {
+        errdefer log.err("failed to open {s}", .{source_file});
+        break :blk try cwd.openFile(
             io,
             source_file,
             .{ .mode = .read_only },
         );
+    };
     defer if (source_file.len != 0) source.close(io);
 
     var buf: [256]u8 = undefined;
@@ -164,11 +166,9 @@ const Interpret = struct {
     help: arg.Help = .{},
 
     source: arg.String = .{
-        .value = &.{},
         .info = .{
             .long = "source",
-            .description = "the source file to interpret, if not provided, read from stdin",
-            .required = false,
+            .description = "the source file to interpret",
         },
     },
 
@@ -206,12 +206,14 @@ const Interpret = struct {
 
         const output = if (self.output.value.len == 0)
             std.Io.File.stdout()
-        else
-            try cwd.openFile(
+        else blk: {
+            errdefer log.err("failed to create {s}", .{self.output.value});
+            break :blk try cwd.createFile(
                 init.io,
                 self.output.value,
-                .{ .mode = .write_only },
+                .{},
             );
+        };
         defer if (self.output.value.len != 0) output.close(init.io);
         var writer_buf: [64]u8 = undefined;
         var output_writer = output.writer(init.io, &writer_buf);
@@ -253,11 +255,14 @@ const Execute = struct {
         const cwd = std.Io.Dir.cwd();
 
         log.debug("binary: {s}", .{self.binary.value});
-        const binary = try cwd.openFile(
-            init.io,
-            self.binary.value,
-            .{ .mode = .read_only },
-        );
+        const binary = blk: {
+            errdefer log.err("failed to open {s}", .{self.binary.value});
+            break :blk try cwd.openFile(
+                init.io,
+                self.binary.value,
+                .{ .mode = .read_only },
+            );
+        };
         defer binary.close(init.io);
         var binary_buf: [64]u8 = undefined;
         var binary_reader = binary.reader(init.io, &binary_buf);
@@ -265,12 +270,14 @@ const Execute = struct {
         log.debug("input: {s}", .{self.input.value});
         const input = if (self.input.value.len == 0)
             std.Io.File.stdin()
-        else
-            try cwd.openFile(
+        else blk: {
+            errdefer log.err("failed to open {s}", .{self.input.value});
+            break :blk try cwd.openFile(
                 init.io,
                 self.input.value,
                 .{ .mode = .read_only },
             );
+        };
         defer if (self.input.value.len != 0) input.close(init.io);
         var reader_buf: [64]u8 = undefined;
         var input_reader = input.reader(init.io, &reader_buf);
@@ -278,12 +285,14 @@ const Execute = struct {
         log.debug("output: {s}", .{self.output.value});
         const output = if (self.output.value.len == 0)
             std.Io.File.stdout()
-        else
-            try cwd.openFile(
+        else blk: {
+            errdefer log.err("failed to open {s}", .{self.output.value});
+            break :blk try cwd.openFile(
                 init.io,
                 self.output.value,
                 .{ .mode = .write_only },
             );
+        };
         defer if (self.output.value.len != 0) output.close(init.io);
         var writer_buf: [64]u8 = undefined;
         var output_writer = output.writer(init.io, &writer_buf);
@@ -377,11 +386,14 @@ const Debug = struct {
         // Construct VM
 
         log.debug("binary: {s}", .{self.binary.value});
-        const binary = try cwd.openFile(
-            init.io,
-            self.binary.value,
-            .{ .mode = .read_only },
-        );
+        const binary = blk: {
+            errdefer log.err("failed to open {s}", .{self.binary.value});
+            break :blk try cwd.openFile(
+                init.io,
+                self.binary.value,
+                .{ .mode = .read_only },
+            );
+        };
         defer binary.close(init.io);
         var binary_buf: [64]u8 = undefined;
         var binary_reader = binary.reader(init.io, &binary_buf);

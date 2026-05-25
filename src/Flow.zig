@@ -4,9 +4,10 @@ const assert = std.debug.assert;
 
 const Code = @import("Code.zig");
 const Stack = @import("Stack.zig");
+const decode = @import("decode.zig");
 const Limbs = @import("Limbs.zig");
 const Limb = Limbs.Limb;
-const decode = @import("decode.zig");
+const SignedLimb = Limbs.SignedLimb;
 
 const Flow = @This();
 
@@ -58,6 +59,11 @@ pub fn finishAppending(self: *Flow) void {
 
 /// Part of compilating whitespace program, relocating labeled jumps to actuall address.
 pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
+    log.debug("Flow.appendCode: code.op={s} code.arg={f}", .{
+        code.op.name(),
+        code.arg,
+    });
+
     try self.codes.append(self.allocator, code);
     const len = self.codes.code_list.len;
     const last_arg = &self.codes.code_list.items(.arg)[len - 1];
@@ -101,6 +107,7 @@ pub fn appendCode(self: *Flow, code: Code) Allocator.Error!void {
 /// Pop last stack item in conditional jumps.
 /// If there is no more Code, returns null.
 pub fn next(self: *Flow, stack: *Stack) Allocator.Error!?Code {
+    log.debug("Flow.next: pc={}", .{self.pc});
     if (self.pc == self.codes.code_list.len) return null;
     assert(self.pc < self.codes.code_list.len);
 
@@ -134,15 +141,21 @@ pub fn next(self: *Flow, stack: *Stack) Allocator.Error!?Code {
 }
 
 fn call(self: *Flow, label: Integer) Allocator.Error!void {
+    log.debug("Flow.call: label={f}", .{self.codes.lookup(&label)});
     try self.backtrace.append(self.allocator, self.pc);
     self.jump(label);
 }
 
 pub fn jump(self: *Flow, label: Integer) void {
+    log.debug("Flow.jump: label={f}", .{self.codes.lookup(&label)});
     self.pc = @intCast(@as(Limb, @bitCast(label)));
 }
 
 pub fn back(self: *Flow) void {
+    log.debug("Flow.back: pc={} back_pc={}", .{
+        self.pc,
+        self.backtrace.getLast(),
+    });
     self.pc = self.backtrace.pop().?;
 }
 
@@ -249,6 +262,7 @@ pub const Codes = struct {
         };
     }
 
+    /// The result may be int itself, so the argument must be passed by pointer to avoid copying.
     fn lookup(self: Codes, int: *const Integer) Limbs {
         if (int.tag.isSmall()) return .init(@ptrCast(int));
         return .init(self.arg_storage.items[int.payload.slice.offset..][0..int.payload.slice.len]);
@@ -318,12 +332,11 @@ pub const Codes = struct {
         }
     };
 
-    const endian = @import("decode.zig").endian;
+    const endian = decode.endian;
     const header: Header = .{};
 
     pub fn dump(self: Codes, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try header.dump(writer);
-
         { // code_list
             const slice = self.code_list.slice();
             try writer.writeInt(u32, @intCast(slice.len), endian);
